@@ -1,0 +1,87 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn()  { return request.auth != null; }
+    function isAdmin()   { return signedIn() && request.auth.token.email == "vaddever@gmail.com" && request.auth.token.email_verified == true; }
+    function bizOwner(b) { return signedIn() && get(/databases/$(database)/documents/businesses/$(b)).data.ownerUid == request.auth.uid; }
+    function changed(keys) { return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys); }
+    function validCode(c) { return c.matches('EG-[a-z0-9]{6}') || c.matches('EG-[A-Z0-9]{6}'); }
+
+    // ---- Businesses (public can read ACTIVE shops only) ----
+    match /businesses/{b} {
+      allow read:   if resource.data.status == "active" || isAdmin() || (signedIn() && resource.data.ownerUid == request.auth.uid);
+      allow create: if signedIn() && request.resource.data.ownerUid == request.auth.uid && request.resource.data.status == "pending";
+      allow update: if isAdmin()
+        || (signedIn() && resource.data.ownerUid == request.auth.uid
+            && request.resource.data.ownerUid == resource.data.ownerUid
+            && request.resource.data.status == resource.data.status               // owner cannot self-approve / un-suspend
+            && !changed(['plan','planExpiry','trialEnds','status','ownerUid']))
+        // client-side auto-suspend when the plan has expired
+        || (signedIn() && resource.data.ownerUid == request.auth.uid
+            && resource.data.status == "active"
+            && request.resource.data.status == "suspended"
+            && request.resource.data.suspendReason == "expired"
+            && changed(['status','suspendReason']));
+      allow delete: if isAdmin();
+
+      match /products/{p} {
+        allow read:  if get(/databases/$(database)/documents/businesses/$(b)).data.status == "active" || bizOwner(b) || isAdmin();
+        allow write: if bizOwner(b) || isAdmin();
+      }
+    }
+
+    // ---- Owner emails: never public ----
+    match /bizPrivate/{b} {
+      allow create: if signedIn() && request.resource.data.ownerUid == request.auth.uid;
+      allow read, update: if isAdmin() || (signedIn() && resource.data.ownerUid == request.auth.uid);
+    }
+
+    // ---- Orders: doc id == tracking code; no public listing ----
+    match /orders/{code} {
+      allow get:    if true;                                   // customer needs the unguessable code
+      allow list:   if isAdmin() || (signedIn() && bizOwner(resource.data.bizId));
+      allow create: if validCode(code)
+        && request.resource.data.status == "new"
+        && request.resource.data.paymentStatus == "unpaid"
+        && request.resource.data.items.size() > 0 && request.resource.data.items.size() <= 100
+        && request.resource.data.total is number && request.resource.data.total >= 0
+        && get(/databases/$(database)/documents/businesses/$(request.resource.data.bizId)).data.status == "active";
+      allow update: if isAdmin() || bizOwner(resource.data.bizId) || customerUpdate();
+      allow delete: if isAdmin();
+
+      function customerUpdate() {
+        return (resource.data.status == "accepted" && resource.data.paymentStatus == "unpaid"
+                && request.resource.data.paymentStatus == "pending_transfer"
+                && changed(['paymentStatus','paymentMethod','transferSlip']))
+            || (resource.data.paymentStatus == "paid"
+                && request.resource.data.status == "cancelled"
+                && request.resource.data.paymentStatus == "refund_requested"
+                && changed(['status','paymentStatus','history','cancelReason']))
+            || (resource.data.paymentStatus == "unpaid"
+                && request.resource.data.status == "cancelled"
+                && changed(['status','history','cancelReason']));
+      }
+    }
+
+    // ---- Master catalog / config: signed-in read, admin write ----
+    match /catalog/{i} { allow read: if signedIn(); allow write: if isAdmin(); }
+    match /config/{d}  { allow read: if signedIn(); allow write: if isAdmin(); }
+
+    // ---- Promotions ----
+    match /promotions/{p} {
+      allow read:   if true;
+      allow create: if isAdmin() || (signedIn() && bizOwner(request.resource.data.bizId));
+      allow update, delete: if isAdmin() || (signedIn() && bizOwner(resource.data.bizId));
+    }
+
+    // ---- Subscription requests ----
+    match /subscriptionRequests/{r} {
+      allow create: if signedIn() && bizOwner(request.resource.data.bizId) && request.resource.data.status == "pending";
+      allow read:   if isAdmin() || (signedIn() && bizOwner(resource.data.bizId));
+      allow update, delete: if isAdmin();
+    }
+
+    match /{document=**} { allow read, write: if false; }
+  }
+}

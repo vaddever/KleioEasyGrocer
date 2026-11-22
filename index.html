@@ -218,6 +218,11 @@ let unsub=[];
 /* ── helpers ── */
 const $=id=>document.getElementById(id);
 const app=$("app");
+/* SECURITY helpers: ja() = safe JS string literal for inline handlers; safeSrc()/safeUrl() = scheme allow-lists */
+function ja(v){return esc(JSON.stringify(String(v==null?"":v)))}
+function safeSrc(u){u=String(u||"");return /^data:image\/(png|jpe?g|gif|webp);base64,[A-Za-z0-9+\/=]+$/.test(u)||/^https:\/\//i.test(u)?esc(u):""}
+function safeUrl(u){u=String(u||"").trim();return /^https?:\/\//i.test(u)?esc(u):"#"}
+function lsGet(k,d){try{const v=JSON.parse(localStorage.getItem(k));return v==null?d:v}catch(e){return d}}
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const mvr=n=>"MVR "+Number(n||0).toFixed(2);
 const fmtDate=ts=>{const d=ts?.toDate?ts.toDate():(ts?new Date(ts):null);return d?d.toLocaleString("en-GB",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}):"—"};
@@ -227,13 +232,13 @@ function closeModal(){$("modalBg").classList.remove("open")}
 $("modalBg").onclick=e=>{if(e.target.id==="modalBg")closeModal()};
 
 /* ── local storage ── */
-let cart=JSON.parse(localStorage.getItem("eb_cart")||"{}");
+let cart=lsGet("eb_cart",{});
 function saveCart(){localStorage.setItem("eb_cart",JSON.stringify(cart));updateBadge()}
 function cartCount(){let n=0;for(const b in cart)for(const p in cart[b].items)n+=cart[b].items[p].qty;return n}
 function updateBadge(){const n=cartCount(),el=$("cartCount");if(el){el.textContent=n;el.classList.toggle("hidden",!n)}}
-function getAddrs(){return JSON.parse(localStorage.getItem("eb_addrs")||"[]")}
+function getAddrs(){return lsGet("eb_addrs",[])}
 function saveAddr(a){if(!a)return;const l=getAddrs().filter(x=>x!==a);l.unshift(a);localStorage.setItem("eb_addrs",JSON.stringify(l.slice(0,8)))}
-function getMyOrders(){return JSON.parse(localStorage.getItem("eb_myorders")||"[]")}
+function getMyOrders(){return lsGet("eb_myorders",[])}
 function saveMyOrder(o){const l=getMyOrders().filter(x=>x.code!==o.code);l.unshift(o);localStorage.setItem("eb_myorders",JSON.stringify(l.slice(0,30)))}
 
 /* ── image compression ── */
@@ -354,7 +359,7 @@ function renderNav(){
   const b=myBiz;let items=[];
   if(b&&bizLocked(b))items=[["subs","Subscription"]];
   else if(b&&b.status==="active")items=[["orders","Orders"],["prods","Products"],["promos","Promotions"],["subs","Subscription"],["settings","Settings"],["report","Report"],["store","My store"]];
-  $("bnav").innerHTML=items.map(([t,l])=>`<a href="#/biz" data-t="${t}" onclick="return goBiz('${t}')">${l}</a>`).join("");
+  $("bnav").innerHTML=items.map(([t,l])=>`<a href="#/biz" data-t="${t}" onclick="return goBiz(${ja(t)})">${l}</a>`).join("");
   syncBizNav();
 }
 function updateNavFade(){
@@ -433,7 +438,7 @@ async function vHome(){
     $("storeGrid").innerHTML=list.length?list.map(s=>{
       const open=isOpen(s);
       return`<div class="card store" onclick="location.hash='#/store/${s.id}'">
-        ${s.logoImg?`<img class="store-banner" src="${s.logoImg}" alt="">`:`<div class="avatar">${esc((s.name||"?")[0].toUpperCase())}</div>`}
+        ${s.logoImg?`<img class="store-banner" src="${safeSrc(s.logoImg)}" alt="">`:`<div class="avatar">${esc((s.name||"?")[0].toUpperCase())}</div>`}
         <div class="cat">${esc(s.category||"Store")}</div>
         <h3>${esc(s.name)}</h3>
         <div class="muted">${esc(s.tagline||s.island||"")}</div>
@@ -460,14 +465,14 @@ async function vStore(bizId){
     <a href="#/" class="muted">← All stores</a>
     <div class="row spread" style="margin:14px 0 20px">
       <div class="row">
-        ${biz.logoImg?`<img src="${biz.logoImg}" style="width:50px;height:50px;border-radius:12px;object-fit:cover">`:`<div class="avatar" style="margin:0">${esc(biz.name[0].toUpperCase())}</div>`}
+        ${biz.logoImg?`<img src="${safeSrc(biz.logoImg)}" style="width:50px;height:50px;border-radius:12px;object-fit:cover">`:`<div class="avatar" style="margin:0">${esc(biz.name[0].toUpperCase())}</div>`}
         <div><h2>${esc(biz.name)}</h2>
           <div class="muted">${esc(biz.category||"")}${biz.island?" · "+esc(biz.island):""}${biz.phone?" · "+esc(biz.phone):""}</div>
           ${biz.openTime?`<div class="muted">Hours: ${esc(biz.openTime)} – ${esc(biz.closeTime)}</div>`:""}
         </div>
       </div>
       <div class="row">
-        <button class="btn btn-o btn-sm" onclick="shareStore('${location.origin+location.pathname}#/store/${biz.id}','${esc(biz.name)}')">📤 Share</button>
+        <button class="btn btn-o btn-sm" onclick="shareStore(${ja(location.origin+location.pathname+'#/store/'+biz.id)},${ja(biz.name)})">📤 Share</button>
         <button class="btn btn-p" onclick="showCart()">🛒 View cart</button>
       </div>
     </div>
@@ -475,12 +480,12 @@ async function vStore(bizId){
     <div class="card" id="prodList">
       ${prods.length?prods.map(p=>`
         <div class="prod">
-          ${(p.imageUrl||p.imageData)?`<img class="prod-img" src="${p.imageUrl||p.imageData}" alt="">`:``}
+          ${(p.imageUrl||p.imageData)?`<img class="prod-img" src="${safeSrc(p.imageUrl||p.imageData)}" alt="">`:``}
           <div style="flex:1"><strong>${esc(p.name)}</strong><div class="muted">${esc(p.desc||"")}</div>${p.salePct?`<div style="margin-top:4px"><span class="price">${mvr(p.salePrice)}</span> <s class="muted">${mvr(p.price)}</s> <span class="badge b-new">-${p.salePct}%</span></div>`:`<div class="price" style="margin-top:4px">${mvr(p.price)}</div>`}</div>
           <div class="qty">
-            <button onclick="chQty('${biz.id}','${p.id}',-1)">−</button>
+            <button onclick="chQty(${ja(biz.id)},${ja(p.id)},-1)">−</button>
             <span id="q_${p.id}">${cart[biz.id]?.items[p.id]?.qty||0}</span>
-            <button onclick="chQty('${biz.id}','${p.id}',1)">+</button>
+            <button onclick="chQty(${ja(biz.id)},${ja(p.id)},1)">+</button>
           </div>
         </div>`).join(""):`<div class="empty">No products listed yet.</div>`}
     </div>`;
@@ -514,15 +519,15 @@ window.showCart=()=>{
     return`<div style="margin:14px 0"><strong>${esc(c.bizName)}</strong>
       ${Object.entries(c.items).map(([,i])=>`<div class="row spread" style="padding:5px 0"><span>${esc(i.name)} × ${i.qty}</span><span class="price">${mvr(i.price*i.qty)}</span></div>`).join("")}
       <div class="row spread" style="border-top:1.5px solid var(--line);padding-top:8px"><strong>Total</strong><strong class="price">${mvr(total)}</strong></div>
-      <button class="btn btn-p" style="width:100%;margin-top:10px" onclick="checkout('${b}')">Checkout — ${esc(c.bizName)}</button>
-      ${c.waNumber?`<button class="btn btn-wa" style="width:100%;margin-top:6px" onclick="orderViaWhatsApp('${b}')">📲 Order via WhatsApp</button>`:""}
+      <button class="btn btn-p" style="width:100%;margin-top:10px" onclick="checkout(${ja(b)})">Checkout — ${esc(c.bizName)}</button>
+      ${c.waNumber?`<button class="btn btn-wa" style="width:100%;margin-top:6px" onclick="orderViaWhatsApp(${ja(b)})">📲 Order via WhatsApp</button>`:""}
     </div>`
   }).join("<hr style='border:none;border-top:1px solid var(--line)'>")}<button class="btn btn-ghost" style="width:100%;margin-top:8px" onclick="cart={};saveCart();closeModal()">Clear all</button>`);
 };
 
 window.checkout=(bizId,mode)=>{
   const c=cart[bizId];if(!c)return;
-  const addrs=getAddrs(),prof=JSON.parse(localStorage.getItem("eb_profile")||"{}");
+  const addrs=getAddrs(),prof=lsGet("eb_profile",{});
   const wa=mode==="wa";
   window._ckDisc=null;
   openModal(`<h2>${wa?"Order via WhatsApp":"Checkout"}</h2><div class="muted" style="margin-bottom:8px">${esc(c.bizName)}</div>
@@ -532,11 +537,11 @@ window.checkout=(bizId,mode)=>{
     <label>Delivery address</label>
     <div class="addr-wrap">
       <input id="cAddr" placeholder="House / road / island" autocomplete="off" oninput="filterAddrs(this.value)">
-      ${addrs.length?`<div class="addr-sug" id="addrSug">${addrs.map(a=>`<div onclick="pickAddr('${esc(a)}')">${esc(a)}</div>`).join("")}</div>`:""}
+      ${addrs.length?`<div class="addr-sug" id="addrSug">${addrs.map(a=>`<div onclick="pickAddr(${ja(a)})">${esc(a)}</div>`).join("")}</div>`:""}
     </div>
     <label>Note (optional)</label><input id="cNote">
     <label>Promo code (optional)</label>
-    <div class="row" style="flex-wrap:nowrap"><input id="cPromo" placeholder="e.g. SAVE10" style="text-transform:uppercase"><button class="btn btn-o btn-sm" type="button" onclick="applyPromo('${bizId}')">Apply</button></div>
+    <div class="row" style="flex-wrap:nowrap"><input id="cPromo" placeholder="e.g. SAVE10" style="text-transform:uppercase"><button class="btn btn-o btn-sm" type="button" onclick="applyPromo(${ja(bizId)})">Apply</button></div>
     <div id="promoMsg" class="muted" style="margin-top:4px"></div>
     <div id="ckSummary" style="margin-top:12px"></div>
     <button class="btn ${wa?"btn-wa":"btn-p"}" style="width:100%;margin-top:14px" id="placeBtn">${wa?"📲 Place order via WhatsApp":"Place order"}</button>`);
@@ -677,7 +682,7 @@ function trackLive(code){
         <div class="row spread" style="margin-top:8px"><strong>Total</strong><strong class="price">${mvr(o.total)}</strong></div>
       </div>
       <div id="drawNote" style="margin-top:10px"></div>
-      ${isPaid&&o.status!=="delivered"&&o.status!=="cancelled"?`<div style="margin-top:12px"><button class="btn btn-danger btn-sm" onclick="reqRefund('${oid}')">↩️ Request refund & cancel</button></div>`:""}
+      ${isPaid&&o.status!=="delivered"&&o.status!=="cancelled"?`<div style="margin-top:12px"><button class="btn btn-danger btn-sm" onclick="reqRefund(${ja(oid)})">↩️ Request refund & cancel</button></div>`:""}
     </div>`;
     if(canPay)loadPay(oid,o);
     showDrawNote(o);
@@ -696,7 +701,7 @@ async function loadPay(oid,o){
       ${biz.accountNumber?`<div class="row spread" style="padding:4px 0"><span class="muted">Account no.</span>
         <div class="row" style="gap:6px">
           <strong style="font-family:monospace;font-size:15px">${esc(biz.accountNumber)}</strong>
-          <button onclick="copyText('${esc(biz.accountNumber)}')" title="Copy account number" style="background:var(--teal-soft);border:none;border-radius:7px;padding:4px 9px;cursor:pointer;font-size:13px;color:var(--teal-dark);font-weight:700">📋</button>
+          <button onclick="copyText(${ja(biz.accountNumber)})" title="Copy account number" style="background:var(--teal-soft);border:none;border-radius:7px;padding:4px 9px;cursor:pointer;font-size:13px;color:var(--teal-dark);font-weight:700">📋</button>
         </div></div>`:""}
       ${biz.accountName?`<div class="row spread" style="padding:4px 0"><span class="muted">Account name</span><strong>${esc(biz.accountName)}</strong></div>`:""}
       <div class="row spread" style="padding:4px 0;border-top:1px solid var(--teal);margin-top:8px"><span class="muted">Amount to transfer</span><strong class="price" style="font-size:17px">${mvr(o.total)}</strong></div>
@@ -714,7 +719,7 @@ window.selPay=method=>{
   const pa=$("payAction");
   if(method==="card"){
     $("poCard")?.classList.add("sel");
-    pa.innerHTML=`<a href="${esc(window._PB.cardLink)}" target="_blank" class="btn btn-p" style="width:100%;margin-top:8px">Pay ${mvr(window._PT)} by card →</a>
+    pa.innerHTML=`<a href="${safeUrl(window._PB.cardLink)}" rel="noopener noreferrer" target="_blank" class="btn btn-p" style="width:100%;margin-top:8px">Pay ${mvr(window._PT)} by card →</a>
       <button class="btn btn-ghost btn-sm" style="width:100%;margin-top:6px" onclick="confirmCardPay()">I've completed the payment</button>`;
   }else{
     $("poTransfer")?.classList.add("sel");
@@ -890,26 +895,26 @@ function bizOrders(){
         </div>
         <div class="muted" style="margin:5px 0 8px">${fmtDate(o.createdAt)} · ${esc(o.customer?.name)} · ${esc(o.customer?.phone)}<br>${esc(o.customer?.address)}${o.customer?.note?`<br>📝 ${esc(o.customer.note)}`:""}</div>
         ${o.transferSlip?`<div style="margin-bottom:10px">
-          <img src="${o.transferSlip}" onclick="viewSlip('${o.id}')" style="max-width:100%;max-height:110px;border-radius:8px;border:1px solid var(--line);cursor:zoom-in;display:block">
+          <img src="${safeSrc(o.transferSlip)}" onclick="viewSlip(${ja(o.id)})" style="max-width:100%;max-height:110px;border-radius:8px;border:1px solid var(--line);cursor:zoom-in;display:block">
           <div class="row" style="margin-top:6px;gap:6px">
-            <button class="btn btn-o btn-sm" onclick="viewSlip('${o.id}')">🔍 View slip</button>
-            ${o.paymentStatus==="pending_transfer"?`<button class="btn btn-p btn-sm" onclick="confirmPay('${o.id}')">✅ Confirm payment</button>`:""}
+            <button class="btn btn-o btn-sm" onclick="viewSlip(${ja(o.id)})">🔍 View slip</button>
+            ${o.paymentStatus==="pending_transfer"?`<button class="btn btn-p btn-sm" onclick="confirmPay(${ja(o.id)})">✅ Confirm payment</button>`:""}
           </div></div>`:""}
-        ${o.paymentStatus==="pending_transfer"&&!o.transferSlip?`<div style="background:var(--mango-soft);padding:8px 12px;border-radius:8px;margin-bottom:8px">💳 Customer reports a card payment — check your card dashboard, then <button class="btn btn-p btn-sm" style="margin-left:6px" onclick="confirmPay('${o.id}')">✅ Confirm payment</button></div>`:""}
+        ${o.paymentStatus==="pending_transfer"&&!o.transferSlip?`<div style="background:var(--mango-soft);padding:8px 12px;border-radius:8px;margin-bottom:8px">💳 Customer reports a card payment — check your card dashboard, then <button class="btn btn-p btn-sm" style="margin-left:6px" onclick="confirmPay(${ja(o.id)})">✅ Confirm payment</button></div>`:""}
         ${o.paymentStatus==="refund_requested"?`<div style="background:var(--purple-soft);color:var(--purple);padding:8px 12px;border-radius:8px;margin-bottom:8px;font-weight:600">
           ⚠️ Customer requested refund
-          <button class="btn btn-sm btn-o" style="margin-left:8px" onclick="markRefunded('${o.id}')">Mark refunded</button></div>`:""}
+          <button class="btn btn-sm btn-o" style="margin-left:8px" onclick="markRefunded(${ja(o.id)})">Mark refunded</button></div>`:""}
         ${o.items.map(i=>`<div class="row spread" style="padding:3px 0"><span>${esc(i.name)} × ${i.qty}</span><span class="price">${mvr(i.price*i.qty)}</span></div>`).join("")}
         ${o.discount&&o.discount.amount?`<div class="row spread" style="padding:3px 0;color:var(--green)"><span>Discount (${esc(o.discount.code)})</span><span>− ${mvr(o.discount.amount)}</span></div>`:""}
         <div class="row spread" style="margin:8px 0 10px;border-top:1px solid var(--line);padding-top:8px"><strong>Total</strong><strong class="price">${mvr(o.total)}</strong></div>
         ${o.status!=="delivered"&&o.status!=="cancelled"?`<div class="row">
           <label style="margin:0;font-size:12px;white-space:nowrap">Set status:</label>
-          <select onchange="setStatus('${o.id}',this.value)" style="width:auto;padding:6px 8px;font-size:13px">
+          <select onchange="setStatus(${ja(o.id)},this.value)" style="width:auto;padding:6px 8px;font-size:13px">
             ${(isPaid?FLOW.slice(Math.max(0,FLOW.indexOf(o.status))):FLOW).map(s=>`<option value="${s}" ${o.status===s?"selected":""}>${SL[s]}</option>`).join("")}
             ${!isPaid?`<option value="cancelled">Cancelled</option>`:""}
           </select>
-          ${canEdit?`<button class="btn btn-o btn-sm" onclick="addItemsToOrder('${o.id}')">+ Items</button>
-          <button class="btn btn-ghost btn-sm" onclick="editOrder('${o.id}')">Edit</button>`:""}
+          ${canEdit?`<button class="btn btn-o btn-sm" onclick="addItemsToOrder(${ja(o.id)})">+ Items</button>
+          <button class="btn btn-ghost btn-sm" onclick="editOrder(${ja(o.id)})">Edit</button>`:""}
         </div>`:""}
       </div>`
     }).join(""):`<div class="empty"><div class="big">📭</div>No orders yet. Share your store with customers.</div>`;
@@ -923,7 +928,7 @@ window.setStatus=async(id,status)=>{
       <label>Reason for cancellation</label>
       <textarea id="cancelReason" rows="3" placeholder="e.g. Item out of stock · Unable to deliver to this address · Order placed by mistake…" style="resize:vertical"></textarea>
       <div class="row" style="margin-top:14px">
-        <button class="btn btn-p" id="doCancelBtn" style="flex:1" onclick="doCancel('${id}')">Confirm cancellation</button>
+        <button class="btn btn-p" id="doCancelBtn" style="flex:1" onclick="doCancel(${ja(id)})">Confirm cancellation</button>
         <button class="btn btn-ghost" onclick="closeModal()">Go back</button>
       </div>`);
     return;
@@ -947,11 +952,11 @@ window.viewSlip=id=>{
   openModal(`<div style="margin:-4px -4px 12px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px">
     <h2 style="margin:0">Transfer slip</h2>
     <div class="row" style="gap:6px">
-      ${o.paymentStatus==="pending_transfer"?`<button class="btn btn-p btn-sm" onclick="confirmPay('${id}');closeModal()">✅ Confirm payment</button>`:""}
-      <button class="btn btn-o btn-sm" onclick="downloadSlip('${id}')">⬇ Download</button>
+      ${o.paymentStatus==="pending_transfer"?`<button class="btn btn-p btn-sm" onclick="confirmPay(${ja(id)});closeModal()">✅ Confirm payment</button>`:""}
+      <button class="btn btn-o btn-sm" onclick="downloadSlip(${ja(id)})">⬇ Download</button>
       <button class="btn btn-ghost btn-sm" onclick="closeModal()">✕</button>
     </div></div>
-  <img src="${o.transferSlip}" style="max-width:100%;border-radius:8px;border:1px solid var(--line);display:block">
+  <img src="${safeSrc(o.transferSlip)}" style="max-width:100%;border-radius:8px;border:1px solid var(--line);display:block">
   <div class="muted" style="margin-top:8px;font-size:12px">Order ${esc(o.code)} · ${esc(o.customer?.name||"")} · ${mvr(o.total)}${o.paymentStatus==="paid"?` <span style="color:var(--green)">· ✅ Payment confirmed</span>`:""}</div>`);
 };
 window.downloadSlip=id=>{
@@ -985,7 +990,7 @@ window.addItemsToOrder=async id=>{
   openModal(`<h2>Add items — ${esc(order.code)}</h2>
     <div style="max-height:320px;overflow:auto">${prods.map(p=>`
       <div class="row spread" style="padding:8px 0">
-        <span>${p.imageData?`<img src="${p.imageData}" style="width:32px;height:32px;border-radius:6px;object-fit:cover;vertical-align:middle;margin-right:6px">`:""}${esc(p.name)} — ${mvr(p.price)}</span>
+        <span>${p.imageData?`<img src="${safeSrc(p.imageData)}" style="width:32px;height:32px;border-radius:6px;object-fit:cover;vertical-align:middle;margin-right:6px">`:""}${esc(p.name)} — ${mvr(p.price)}</span>
         <input type="number" min="0" value="0" data-pid="${p.id}" data-name="${esc(p.name)}" data-price="${p.price}" style="width:70px">
       </div>`).join("")}</div>
     <button class="btn btn-p" style="width:100%;margin-top:14px" id="doAddItems">Add to order</button>`);
@@ -1019,14 +1024,14 @@ function bizProds(){
     $("prodTable").innerHTML=prods.length?`<table><tr><th>Product</th><th>Price</th><th>Status</th><th></th></tr>
       ${prods.map(p=>`<tr>
         <td><div class="row" style="gap:8px">
-          ${(p.imageUrl||p.imageData)?`<img src="${p.imageUrl||p.imageData}" style="width:40px;height:40px;border-radius:8px;object-fit:cover">`:``}
+          ${(p.imageUrl||p.imageData)?`<img src="${safeSrc(p.imageUrl||p.imageData)}" style="width:40px;height:40px;border-radius:8px;object-fit:cover">`:``}
           <div><strong>${esc(p.name)}</strong><div class="muted">${esc(p.desc||"")}</div>${!p.price?`<div class="price-warn">⚠️ Set price to activate</div>`:""}</div></div></td>
         <td class="price">${mvr(p.price)}</td>
         <td><span class="badge ${p.available?"b-active":"b-suspended"}">${p.available?"Available":"Hidden"}</span></td>
         <td><div class="row">
-          <button class="btn btn-o btn-sm" onclick="prodForm('${p.id}')">Edit</button>
-          <button class="btn btn-ghost btn-sm" onclick="toggleProd('${p.id}',${!p.available})">${p.available?"Hide":"Show"}</button>
-          <button class="btn btn-danger btn-sm" onclick="delProd('${p.id}')">Delete</button>
+          <button class="btn btn-o btn-sm" onclick="prodForm(${ja(p.id)})">Edit</button>
+          <button class="btn btn-ghost btn-sm" onclick="toggleProd(${ja(p.id)},${!p.available})">${p.available?"Hide":"Show"}</button>
+          <button class="btn btn-danger btn-sm" onclick="delProd(${ja(p.id)})">Delete</button>
         </div></td></tr>`).join("")}</table>
     `:`<div class="empty"><div class="big">🍞</div>No products yet. Add your first product to start selling.</div>`;
   });unsub.push(u);
@@ -1039,7 +1044,7 @@ window.prodForm=id=>{
     <label>Price (MVR)</label><input id="pPrice" type="number" min="0" step="0.5" value="${p.price}">
     <label>Product image</label>
     <input type="file" id="pImg" accept="image/*" onchange="prevProdImg(this)">
-    ${p.imageData?`<img src="${p.imageData}" id="pImgPrev" class="slip-img">`:`<img id="pImgPrev" class="slip-img" style="display:none">`}
+    ${p.imageData?`<img src="${safeSrc(p.imageData)}" id="pImgPrev" class="slip-img">`:`<img id="pImgPrev" class="slip-img" style="display:none">`}
     <label>Display order <span class="muted">(lower number = shown first)</span></label><input id="pOrder" type="number" min="1" value="${p.sortOrder||99}" style="width:100px">
     <label class="row" style="display:flex;margin-top:14px"><input type="checkbox" id="pAvail" style="width:auto" ${p.available&&p.price?"checked":""}> Available to customers</label>
     <button class="btn btn-p" style="width:100%;margin-top:14px" id="pSave">Save product</button>`);
@@ -1251,7 +1256,7 @@ async function bizSettings(){
     <h3>Store info</h3>
     <label>Store logo / banner image</label>
     <input type="file" id="sLogoFile" accept="image/*" onchange="prevLogo(this)">
-    ${d.logoImg?`<img src="${d.logoImg}" id="sLogoPrev" class="slip-img">`:`<img id="sLogoPrev" class="slip-img" style="display:none">`}
+    ${d.logoImg?`<img src="${safeSrc(d.logoImg)}" id="sLogoPrev" class="slip-img">`:`<img id="sLogoPrev" class="slip-img" style="display:none">`}
     <label>Island / location</label><input id="sIsland" value="${esc(d.island||"")}">
     <label>Contact phone</label><input id="sPhone" value="${esc(d.phone||"")}">
     <label>WhatsApp number <span class="muted">(with country code, e.g. 9607654321)</span></label><input id="sWA" value="${esc(d.whatsappNumber||"")}" placeholder="9607XXXXXX">
@@ -1395,10 +1400,10 @@ function adminBiz(){
         <td><span class="badge b-${b.status}">${b.status}</span>${b.suspendReason==="expired"?`<div class="muted">plan expired</div>`:""}</td>
         <td>${esc(b.plan||"none")}${exp?`<div class="muted" ${expired?'style="color:var(--red)"':''}>${expired?"expired":"until"} ${exp.toLocaleDateString("en-GB")}</div>`:""}</td>
         <td><div class="row">
-          ${b.status==="pending"?`<button class="btn btn-p btn-sm" onclick="setBizSt('${b.id}','active')">Approve</button>`:""}
-          ${b.status==="active"?`<button class="btn btn-danger btn-sm" onclick="setBizSt('${b.id}','suspended')">Suspend</button>`:""}
-          ${b.status==="suspended"?(isExpired(b)?`<button class="btn btn-p btn-sm" onclick="assignPlan('${b.id}','${esc(b.name)}')">Renew plan</button>`:`<button class="btn btn-p btn-sm" onclick="setBizSt('${b.id}','active')">Reactivate</button>`):""}
-          <button class="btn btn-o btn-sm" onclick="assignPlan('${b.id}','${esc(b.name)}')">Set plan</button>
+          ${b.status==="pending"?`<button class="btn btn-p btn-sm" onclick="setBizSt(${ja(b.id)},'active')">Approve</button>`:""}
+          ${b.status==="active"?`<button class="btn btn-danger btn-sm" onclick="setBizSt(${ja(b.id)},'suspended')">Suspend</button>`:""}
+          ${b.status==="suspended"?(isExpired(b)?`<button class="btn btn-p btn-sm" onclick="assignPlan(${ja(b.id)},${ja(b.name)})">Renew plan</button>`:`<button class="btn btn-p btn-sm" onclick="setBizSt(${ja(b.id)},'active')">Reactivate</button>`):""}
+          <button class="btn btn-o btn-sm" onclick="assignPlan(${ja(b.id)},${ja(b.name)})">Set plan</button>
         </div></td></tr>`
       }).join("")}</table>`:`<div class="empty">No businesses yet.</div>`;
   });unsub.push(u);
@@ -1660,7 +1665,7 @@ function shareStore(url,name){
       <a href="https://wa.me/?text=${encodeURIComponent("Order groceries from "+name+" on Eazy Grocer: "+url)}" target="_blank" class="btn btn-wa" style="flex:1">📲 WhatsApp</a>
       <a href="viber://forward?text=${encodeURIComponent("Order groceries from "+name+": "+url)}" class="btn btn-viber" style="flex:1">📲 Viber</a>
     </div>
-    <button class="btn btn-ghost" style="width:100%;margin-top:8px" onclick="navigator.clipboard&&navigator.clipboard.writeText('${esc(url)}').then(()=>toast('Link copied!'))">📋 Copy link</button>`);
+    <button class="btn btn-ghost" style="width:100%;margin-top:8px" onclick="navigator.clipboard&&navigator.clipboard.writeText(${ja(url)}).then(()=>toast('Link copied!'))">📋 Copy link</button>`);
 }
 
 /* =========================================================
@@ -1697,7 +1702,7 @@ function renderCatalog(items){
   const cc=$("catCount");if(cc)cc.textContent="("+items.length+")";
   $("catalogGrid").innerHTML=items.length?`<div class="cat-grid">${items.map(item=>`
     <div class="cat-card">
-      ${item.imageUrl?`<img src="${item.imageUrl}" onerror="this.style.display='none'" alt="">`:
+      ${item.imageUrl?`<img src="${safeSrc(item.imageUrl)}" onerror="this.style.display='none'" alt="">`:
         `<div style="width:70px;height:70px;background:var(--bg);border-radius:8px;margin:0 auto 8px;display:flex;align-items:center;justify-content:center;font-size:28px">🛒</div>`}
       <div class="iname">${esc(item.name)}</div>
       ${item.brand?`<div class="muted">${esc(item.brand)}</div>`:""}
@@ -1705,8 +1710,8 @@ function renderCatalog(items){
       ${item.suggestedPrice?`<div class="price" style="margin:4px 0;font-size:13px">${mvr(item.suggestedPrice)}</div>`:""}
       <div class="muted" style="font-size:11px;margin-bottom:6px">${esc(item.category||"")}</div>
       <div class="row" style="justify-content:center;gap:6px">
-        <button class="btn btn-o btn-sm" onclick="editCatalogItem('${item.id}')">Edit</button>
-        <button class="btn btn-danger btn-sm" onclick="delCatalogItem('${item.id}')">Del</button>
+        <button class="btn btn-o btn-sm" onclick="editCatalogItem(${ja(item.id)})">Edit</button>
+        <button class="btn btn-danger btn-sm" onclick="delCatalogItem(${ja(item.id)})">Del</button>
       </div>
     </div>`).join("")}</div>`:
   `<div class="empty"><div class="big">📦</div>Catalog is empty.<br>Click <strong>🌱 Seed ${SEED_CATALOG.length} products</strong> to populate with Maldivian grocery items and prices.</div>`;
@@ -1897,7 +1902,7 @@ window.doOFFSearch=async()=>{
     window._offProds=prods;
     $("offRes").innerHTML=`<div style="max-height:380px;overflow:auto"><div class="cat-grid">${prods.map((p,i)=>`
       <div class="cat-card" id="ofc_${i}">
-        <img src="${p.image_thumb_url}" onerror="this.style.display='none'" alt="">
+        <img src="${safeSrc(p.image_thumb_url)}" onerror="this.style.display='none'" alt="">
         <div class="iname">${esc(p.product_name)}</div>
         ${p.brands?`<div class="muted">${esc(p.brands.split(",")[0].trim())}</div>`:""}
         ${p.quantity?`<div class="muted">${esc(p.quantity)}</div>`:""}
@@ -1940,7 +1945,7 @@ window.editCatalogItem=id=>{
     <label>Unit / weight</label><input id="ecUnit" value="${esc(item.unit||"")}">
     <label>Category</label><input id="ecCat" value="${esc(item.category||"")}">
     <label>Image URL</label><input id="ecImg" value="${esc(item.imageUrl||"")}">
-    ${item.imageUrl?`<img src="${item.imageUrl}" style="max-height:80px;border-radius:8px;margin-top:6px" onerror="this.style.display='none'">`:``}
+    ${item.imageUrl?`<img src="${safeSrc(item.imageUrl)}" style="max-height:80px;border-radius:8px;margin-top:6px" onerror="this.style.display='none'">`:``}
     <button class="btn btn-p" style="width:100%;margin-top:14px" id="ecSave">Save changes</button>`);
   $("ecSave").onclick=async()=>{
     await db.collection("catalog").doc(id).update({name:$("ecName").value.trim(),brand:$("ecBrand").value.trim(),unit:$("ecUnit").value.trim(),category:$("ecCat").value.trim(),imageUrl:$("ecImg").value.trim()});
@@ -1981,9 +1986,9 @@ window.bizAddFromCatalog=async()=>{
     </div>
     <div style="max-height:340px;overflow:auto">
       <div class="cat-grid" id="catMGrid">${items.map(item=>`
-        <div class="cat-card selectable" id="ci_${item.id}" onclick="toggleCatSel('${item.id}')">
+        <div class="cat-card selectable" id="ci_${item.id}" onclick="toggleCatSel(${ja(item.id)})">
           <div class="sel-check">✓</div>
-          ${item.imageUrl?`<img src="${item.imageUrl}" onerror="this.style.display='none'" alt="">`:
+          ${item.imageUrl?`<img src="${safeSrc(item.imageUrl)}" onerror="this.style.display='none'" alt="">`:
             `<div style="width:70px;height:70px;background:var(--bg);border-radius:8px;margin:0 auto 8px;display:flex;align-items:center;justify-content:center;font-size:26px">🛒</div>`}
           <div class="iname">${esc(item.name)}</div>
           ${item.brand?`<div class="muted">${esc(item.brand)}</div>`:""}
@@ -2080,7 +2085,7 @@ function promoBannerHTML(promos){
     const until=p.end?` · until ${fmtD(p.end)}`:"";
     if(p.type==="discount"){
       const off=p.kind==="percent"?p.value+"% off":mvr(p.value)+" off";
-      return `<div class="promo" style="cursor:pointer" title="Tap to copy the code" onclick="copyText('${esc(p.code)}')">🎁 <strong>${esc(p.title||"Discount")}</strong> — use code <strong>${esc(p.code)}</strong> for ${off}${p.minOrder?` on orders over ${mvr(p.minOrder)}`:""}${until}<div class="muted">${who}</div></div>`;
+      return `<div class="promo" style="cursor:pointer" title="Tap to copy the code" onclick="copyText(${ja(p.code)})">🎁 <strong>${esc(p.title||"Discount")}</strong> — use code <strong>${esc(p.code)}</strong> for ${off}${p.minOrder?` on orders over ${mvr(p.minOrder)}`:""}${until}<div class="muted">${who}</div></div>`;
     }
     if(p.type==="sale"){
       return `<div class="promo">🔥 <strong>${esc(p.title||"Sale")}</strong> — ${p.percent}% off ${p.productIds&&p.productIds.length?"selected items":"everything"}${until}<div class="muted">${who}</div></div>`;
@@ -2112,9 +2117,9 @@ function promoManager(scope){
   body.innerHTML=`<div class="row spread" style="margin-bottom:14px">
       <div><h3>Promotions</h3><div class="muted">Discount codes, sales and lucky draws ${scope==="portal"?"across all stores":"for your store"}.</div></div>
       <div class="row">
-        <button class="btn btn-p btn-sm" onclick="promoForm('${scope}','discount')">🎁 Discount code</button>
-        <button class="btn btn-p btn-sm" onclick="promoForm('${scope}','sale')">🔥 Sale</button>
-        <button class="btn btn-p btn-sm" onclick="promoForm('${scope}','draw')">🎟️ Lucky draw</button>
+        <button class="btn btn-p btn-sm" onclick="promoForm(${ja(scope)},'discount')">🎁 Discount code</button>
+        <button class="btn btn-p btn-sm" onclick="promoForm(${ja(scope)},'sale')">🔥 Sale</button>
+        <button class="btn btn-p btn-sm" onclick="promoForm(${ja(scope)},'draw')">🎟️ Lucky draw</button>
       </div></div>
     <div class="grid grid-2" id="promoList"><div class="empty">Loading…</div></div>`;
   const q=scope==="portal"?db.collection("promotions").where("scope","==","portal"):db.collection("promotions").where("ownerUid","==",user.uid);
@@ -2140,10 +2145,10 @@ function promoCard(p){
     <div class="muted">${fmtD(p.start)}${p.end?" – "+fmtD(p.end):" onwards"}</div>
     ${p.winnerCode?`<div style="margin-top:6px;color:var(--green);font-weight:600">🏆 Winner: ${esc(p.winnerName||"")} (${esc(p.winnerCode)})</div>`:""}
     <div class="row" style="margin-top:10px">
-      ${p.type==="draw"?(p.winnerCode?`<button class="btn btn-o btn-sm" onclick="viewWinner('${p.id}')">🏆 Winner details</button>`:`<button class="btn btn-p btn-sm" onclick="runDraw('${p.id}')">🎲 Run draw</button>`):""}
-      <button class="btn btn-o btn-sm" onclick="promoForm('${p.scope}','${p.type}','${p.id}')">Edit</button>
-      <button class="btn btn-ghost btn-sm" onclick="togglePromo('${p.id}')">${p.active===false?"Resume":"Pause"}</button>
-      <button class="btn btn-danger btn-sm" onclick="delPromo('${p.id}')">Delete</button>
+      ${p.type==="draw"?(p.winnerCode?`<button class="btn btn-o btn-sm" onclick="viewWinner(${ja(p.id)})">🏆 Winner details</button>`:`<button class="btn btn-p btn-sm" onclick="runDraw(${ja(p.id)})">🎲 Run draw</button>`):""}
+      <button class="btn btn-o btn-sm" onclick="promoForm(${ja(p.scope)},${ja(p.type)},${ja(p.id)})">Edit</button>
+      <button class="btn btn-ghost btn-sm" onclick="togglePromo(${ja(p.id)})">${p.active===false?"Resume":"Pause"}</button>
+      <button class="btn btn-danger btn-sm" onclick="delPromo(${ja(p.id)})">Delete</button>
     </div></div>`;
 }
 window.togglePromo=async id=>{const p=window._PRM[id];if(!p)return;await db.collection("promotions").doc(id).update({active:p.active===false});toast(p.active===false?"Promotion resumed":"Promotion paused")};
@@ -2233,7 +2238,7 @@ window.runDraw=async id=>{
     window._drawEntries=entries;window._drawPick=null;
     $("drawBody").innerHTML=`<p class="muted">Prize: <strong>${esc(p.prize||"")}</strong><br>Qualifying entries (paid orders${p.minOrder?" of "+mvr(p.minOrder)+"+":""} from ${fmtD(p.start)} to ${p.end?fmtD(p.end):"now"}): <strong>${entries.length}</strong></p>
       <div id="drawResult" style="text-align:center;margin:16px 0;min-height:70px"></div>
-      <div class="row" id="drawBtns"><button class="btn btn-p" style="flex:1" onclick="doDraw('${id}')" ${entries.length?"":"disabled"}>🎲 Draw a winner</button><button class="btn btn-ghost" onclick="closeModal()">Close</button></div>`;
+      <div class="row" id="drawBtns"><button class="btn btn-p" style="flex:1" onclick="doDraw(${ja(id)})" ${entries.length?"":"disabled"}>🎲 Draw a winner</button><button class="btn btn-ghost" onclick="closeModal()">Close</button></div>`;
   }catch(e){console.error(e);$("drawBody").innerHTML=`<div class="empty">Could not load entries.</div>`}
 };
 function winnerHTML(w){
@@ -2255,7 +2260,7 @@ window.doDraw=id=>{
       const w=es[crypto.getRandomValues(new Uint32Array(1))[0]%es.length];
       window._drawPick=w;
       box.innerHTML=winnerHTML(w);
-      btns.innerHTML=`<button class="btn btn-p" style="flex:1" onclick="confirmWinner('${id}')">✅ Confirm winner</button><button class="btn btn-o" onclick="doDraw('${id}')">🔄 Draw again</button>`;
+      btns.innerHTML=`<button class="btn btn-p" style="flex:1" onclick="confirmWinner(${ja(id)})">✅ Confirm winner</button><button class="btn btn-o" onclick="doDraw(${ja(id)})">🔄 Draw again</button>`;
     }
   },90);
 };
@@ -2298,8 +2303,8 @@ function slipWidget(key){
     <label style="margin-bottom:6px">Attach transfer slip</label>
     <div class="row" style="gap:8px;flex-wrap:nowrap">
       <label class="btn btn-p" style="flex:1;margin:0;cursor:pointer;font-size:14px;color:#fff">📷 Choose or take photo
-        <input type="file" accept="image/*" hidden onchange="slipFile(this,'${key}')"></label>
-      ${canClip?`<button type="button" class="btn btn-o" style="flex:1" onclick="pasteSlipBtn('${key}')">📋 Paste image</button>`:""}
+        <input type="file" accept="image/*" hidden onchange="slipFile(this,${ja(key)})"></label>
+      ${canClip?`<button type="button" class="btn btn-o" style="flex:1" onclick="pasteSlipBtn(${ja(key)})">📋 Paste image</button>`:""}
     </div>
     ${touch?"":`<div class="paste-zone" id="pz_${key}" tabindex="0" style="margin-top:10px"><div style="font-weight:600;font-size:14px">On a computer you can also press Ctrl+V / ⌘V to paste a screenshot</div></div>`}
     <div id="st_${key}" class="muted" style="margin-top:8px"></div>
@@ -2336,7 +2341,7 @@ window.showImg=(src,title,sub,fname,extraBtns)=>{
   openModal(`<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:12px">
     <h2 style="margin:0">${esc(title)}</h2>
     <div class="row" style="gap:6px">${extraBtns||""}<button class="btn btn-o btn-sm" onclick="dlImg()">⬇ Download</button><button class="btn btn-ghost btn-sm" onclick="closeModal()">✕</button></div></div>
-    <img src="${src}" style="max-width:100%;border-radius:8px;border:1px solid var(--line);display:block">
+    <img src="${safeSrc(src)}" style="max-width:100%;border-radius:8px;border:1px solid var(--line);display:block">
     <div class="muted" style="margin-top:8px;font-size:12px">${sub||""}</div>`);
 };
 window.dlImg=()=>{
@@ -2400,7 +2405,7 @@ window.choosePlan=(i,billing)=>{
     ${hasBank?`<div style="background:var(--teal-soft);border:2px solid var(--teal);border-radius:12px;padding:14px;margin:12px 0">
       <div style="font-weight:700;color:var(--teal-dark);margin-bottom:8px">🏦 Transfer to</div>
       ${cfg.bankName?`<div class="row spread" style="padding:3px 0"><span class="muted">Bank</span><strong>${esc(cfg.bankName)}</strong></div>`:""}
-      ${cfg.accountNumber?`<div class="row spread" style="padding:3px 0"><span class="muted">Account no.</span><div class="row" style="gap:6px"><strong style="font-family:monospace;font-size:15px">${esc(cfg.accountNumber)}</strong><button class="copy-mini" onclick="copyText('${esc(cfg.accountNumber)}')">📋</button></div></div>`:""}
+      ${cfg.accountNumber?`<div class="row spread" style="padding:3px 0"><span class="muted">Account no.</span><div class="row" style="gap:6px"><strong style="font-family:monospace;font-size:15px">${esc(cfg.accountNumber)}</strong><button class="copy-mini" onclick="copyText(${ja(cfg.accountNumber)})">📋</button></div></div>`:""}
       ${cfg.accountName?`<div class="row spread" style="padding:3px 0"><span class="muted">Account name</span><strong>${esc(cfg.accountName)}</strong></div>`:""}
       <div class="row spread" style="padding:4px 0;border-top:1px solid var(--teal);margin-top:8px"><span class="muted">Amount</span><strong class="price" style="font-size:17px">${mvr(amount)}</strong></div>
       <div class="muted" style="margin-top:4px;font-size:12px">Please use your business name as the transfer reference.</div>
@@ -2436,16 +2441,16 @@ function adminSubs(){
   const render=()=>{
     const tabs=$("reqTabs");if(!tabs)return;
     const cnt=s=>all.filter(r=>r.status===s).length;
-    tabs.innerHTML=["pending","approved","rejected","all"].map(f=>`<button class="tab ${filter===f?"active":""}" onclick="_reqFilter('${f}')">${f[0].toUpperCase()+f.slice(1)}${f!=="all"?` (${cnt(f)})`:""}</button>`).join("");
+    tabs.innerHTML=["pending","approved","rejected","all"].map(f=>`<button class="tab ${filter===f?"active":""}" onclick="_reqFilter(${ja(f)})">${f[0].toUpperCase()+f.slice(1)}${f!=="all"?` (${cnt(f)})`:""}</button>`).join("");
     window._REQS=Object.fromEntries(all.map(r=>[r.id,r]));
     const list=all.filter(r=>filter==="all"||r.status===filter);
     $("reqList").innerHTML=list.length?list.map(r=>`<div class="card">
       <div class="row spread"><strong>${esc(r.bizName)}</strong><span class="badge ${r.status==="approved"?"b-active":r.status==="rejected"?"b-cancelled":"b-pending"}">${r.status}</span></div>
       <div class="muted">${esc(r.ownerEmail||"")} · ${fmtDate(r.createdAt)}</div>
       <div style="margin:8px 0"><strong>${esc(r.planName)}</strong> · <span class="price">${mvr(r.price)}</span> / ${r.period==="yr"?"year":"month"}${r.billing==="annual"&&r.discountPct?` <span class="badge b-active">annual · ${r.discountPct}% off</span>`:""}</div>
-      ${r.slip?`<img src="${r.slip}" onclick="viewReqSlip('${r.id}')" style="max-width:100%;max-height:120px;border-radius:8px;border:1px solid var(--line);cursor:zoom-in;display:block">
-        <button class="btn btn-o btn-sm" style="margin-top:6px" onclick="viewReqSlip('${r.id}')">🔍 View / download slip</button>`:""}
-      ${r.status==="pending"?`<div class="row" style="margin-top:10px"><button class="btn btn-p btn-sm" onclick="approveReq('${r.id}')">✅ Approve</button><button class="btn btn-danger btn-sm" onclick="rejectReq('${r.id}')">✖ Reject</button></div>`:""}
+      ${r.slip?`<img src="${safeSrc(r.slip)}" onclick="viewReqSlip(${ja(r.id)})" style="max-width:100%;max-height:120px;border-radius:8px;border:1px solid var(--line);cursor:zoom-in;display:block">
+        <button class="btn btn-o btn-sm" style="margin-top:6px" onclick="viewReqSlip(${ja(r.id)})">🔍 View / download slip</button>`:""}
+      ${r.status==="pending"?`<div class="row" style="margin-top:10px"><button class="btn btn-p btn-sm" onclick="approveReq(${ja(r.id)})">✅ Approve</button><button class="btn btn-danger btn-sm" onclick="rejectReq(${ja(r.id)})">✖ Reject</button></div>`:""}
       ${r.status==="approved"&&r.newExpiry?`<div class="muted" style="margin-top:6px">Active until ${toDate(r.newExpiry).toLocaleDateString("en-GB")}</div>`:""}
       ${r.status==="rejected"&&r.rejectReason?`<div class="muted" style="margin-top:6px">Reason: ${esc(r.rejectReason)}</div>`:""}
     </div>`).join(""):`<div class="empty" style="grid-column:1/-1">No ${filter==="all"?"":filter+" "}requests.</div>`;
@@ -2460,7 +2465,7 @@ function adminSubs(){
 window.viewReqSlip=id=>{
   const r=window._REQS[id];if(!r||!r.slip)return;
   showImg(r.slip,"Payment slip",`${esc(r.bizName)} · ${esc(r.planName)} · ${mvr(r.price)}`,`slip-${(r.bizName||"plan").replace(/\W+/g,"-")}.jpg`,
-    r.status==="pending"?`<button class="btn btn-p btn-sm" onclick="approveReq('${id}')">✅ Approve</button>`:"");
+    r.status==="pending"?`<button class="btn btn-p btn-sm" onclick="approveReq(${ja(id)})">✅ Approve</button>`:"");
 };
 window.approveReq=async id=>{
   const r=window._REQS[id];if(!r||r.status!=="pending")return;
