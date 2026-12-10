@@ -147,7 +147,32 @@ td{padding:10px;border-bottom:1px solid var(--line);vertical-align:top}
 .paste-zone.ok{border-color:var(--teal);background:var(--teal-soft)}
 .copy-mini{background:var(--teal-soft);border:none;border-radius:7px;padding:4px 9px;cursor:pointer;font-size:13px;color:var(--teal-dark);font-weight:700}
 .draw-spin{font-family:'Sora',sans-serif;font-weight:800;font-size:26px;letter-spacing:.04em;margin:6px 0}
+/* order list view */
+.olist{padding:0;overflow:hidden}
+.ohead,.orow{display:grid;grid-template-columns:minmax(120px,1.1fr) minmax(100px,.9fr) minmax(150px,1.6fr) 64px minmax(95px,.8fr) minmax(150px,1.3fr) 18px;gap:12px;align-items:center;padding:11px 16px}
+.ohead.m,.orow.m{grid-template-columns:minmax(120px,1fr) minmax(130px,1.4fr) minmax(100px,.9fr) minmax(95px,.8fr) minmax(150px,1.2fr) 18px}
+.ohead{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--ink-soft);font-weight:600;border-bottom:1.5px solid var(--line);background:var(--bg)}
+.orow{border-bottom:1px solid var(--line);cursor:pointer;transition:background .12s;font-size:14px}
+.orow:hover{background:var(--bg)}
+.olist>.orow:last-child,.olist>.oitem:last-child>.orow{border-bottom:none}
+.orow .c-status .badge{margin:1px 0}
+.orow .c-status br{display:none}
+.orow .chev{color:var(--ink-soft);transition:transform .15s;font-weight:700}
+.oitem.open>.orow{background:var(--teal-soft)}
+.oitem.open .chev{transform:rotate(90deg)}
+.odetail{display:none;padding:6px 16px 16px;background:#FBFCFD;border-bottom:1px solid var(--line)}
+.oitem.open>.odetail{display:block}
+.oitem:last-child>.odetail{border-bottom:none}
+.ocode{font-weight:700;font-family:monospace;font-size:14px}
+.pm-item{display:flex;align-items:center;gap:8px;padding:7px 2px;border-bottom:1px solid var(--line)}
+.pm-item:last-child{border-bottom:none}
 @media(max-width:640px){
+  .ohead{display:none}
+  .orow{grid-template-columns:1fr auto 14px;grid-template-areas:"code total chev" "cust status chev" "date status chev";gap:3px 10px;padding:12px 14px}
+  .orow.m{grid-template-columns:1fr auto 14px;grid-template-areas:"code total chev" "store status chev" "date status chev"}
+  .orow .c-code{grid-area:code}.orow .c-total{grid-area:total;text-align:right}.orow .chev{grid-area:chev}
+  .orow .c-cust{grid-area:cust}.orow .c-store{grid-area:store}.orow .c-status{grid-area:status;text-align:right}
+  .orow .c-date{grid-area:date;font-size:12px}.orow .c-items{display:none}
   .hwrap{padding:10px 14px 8px;flex-wrap:wrap;gap:6px 10px}
   .brand{order:1;font-size:20px}
   .cartbtn{order:2;margin-left:auto;font-size:22px}
@@ -460,7 +485,7 @@ async function vStore(bizId){
   if(isExpired(biz)){autoSuspend(biz.id);app.innerHTML=`<div class="empty"><div class="big">🕒</div>This store is temporarily unavailable.</div>`;return}
   const prods=(await db.collection("businesses").doc(bizId).collection("products").where("available","==",true).get()).docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(a.sortOrder||99)-(b.sortOrder||99)||a.name.localeCompare(b.name));
   const promos=await fetchPromos(bizId);
-  prods.forEach(p=>{const pct=salePctFor(p,promos);if(pct){p.salePct=pct;p.salePrice=Math.round(p.price*(100-pct))/100}});
+  prods.forEach(p=>{const d=dealFor(p,promos);if(d){p.salePct=d.pct;p.salePrice=d.price}});
   app.innerHTML=`
     <a href="#/" class="muted">← All stores</a>
     <div class="row spread" style="margin:14px 0 20px">
@@ -619,12 +644,17 @@ window.filterAddrs=v=>{const s=$("addrSug");if(!s)return;const lower=v.toLowerCa
    ========================================================= */
 function vMyOrders(){
   const orders=getMyOrders();
-  app.innerHTML=`<h2 style="margin-bottom:16px">My orders</h2>
-    ${orders.length?`<div class="grid grid-2">${orders.map(o=>`
-      <div class="card" style="cursor:pointer" onclick="location.hash='#/track/${o.code}'">
-        <div class="row spread"><strong>${esc(o.code)}</strong><span class="badge b-${esc(o.status)}">${SL[o.status]||o.status}</span></div>
-        <div class="muted" style="margin-top:4px">${esc(o.bizName)} · ${new Date(o.date).toLocaleDateString("en-GB")}</div>
-        <div class="price" style="margin-top:4px">${mvr(o.total)}</div>
+  app.innerHTML=`<div class="row spread" style="margin-bottom:16px"><h2>My orders</h2>${orders.length?`<span class="muted">${orders.length} order${orders.length>1?"s":""} on this device</span>`:""}</div>
+    ${orders.length?`<div class="card olist">
+      <div class="ohead m"><span>Order</span><span>Store</span><span>Date</span><span>Total</span><span>Status</span><span></span></div>
+      ${orders.map(o=>`
+      <div class="orow m" onclick="location.hash='#/track/'+${ja(o.code)}">
+        <span class="c-code ocode">${esc(o.code)}</span>
+        <span class="c-store">${esc(o.bizName)}</span>
+        <span class="c-date muted">${new Date(o.date).toLocaleDateString("en-GB",{day:"numeric",month:"short",year:"numeric"})}</span>
+        <span class="c-total price">${mvr(o.total)}</span>
+        <span class="c-status"><span class="badge b-${esc(o.status)}">${SL[o.status]||esc(o.status)}</span></span>
+        <span class="chev">›</span>
       </div>`).join("")}</div>`:`<div class="empty"><div class="big">📋</div>No orders saved on this device yet.</div>`}`;
 }
 
@@ -877,50 +907,97 @@ window.bizTab=t=>{
 
 /* ─── BIZ ORDERS ─── */
 function bizOrders(){
-  $("bizBody").innerHTML=`<div class="kpi" id="kpis"></div><div class="grid grid-2" id="ordList"><div class="empty">Loading orders…</div></div>`;
+  window._ordFilter=window._ordFilter||"all";window._ordQ="";
+  if(!window._openOrd)window._openOrd=new Set();
+  $("bizBody").innerHTML=`<div class="kpi" id="kpis"></div>
+    <div class="row spread" style="margin-bottom:12px;gap:10px">
+      <div class="tabs" id="ordTabs" style="margin:0"></div>
+      <input id="ordQ" placeholder="Search code, name or phone…" oninput="window._ordQ=this.value;renderOrdList()" style="max-width:260px">
+    </div>
+    <div class="card olist" id="ordList"><div class="empty">Loading orders…</div></div>`;
   const u=db.collection("orders").where("bizId","==",myBiz.id).limit(200).onSnapshot(snap=>{
     const ords=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.createdAt?.seconds||0)-(a.createdAt?.seconds||0));
     window._BO=Object.fromEntries(ords.map(o=>[o.id,o]));
+    window._ORDS=ords;
     const cnt=s=>ords.filter(o=>o.status===s).length;
     const todayPaid=ords.filter(o=>o.paymentStatus==="paid"&&o.createdAt?.toDate&&o.createdAt.toDate().toDateString()===new Date().toDateString()).reduce((s,o)=>s+o.total,0);
     $("kpis").innerHTML=[["New",cnt("new"),"--mango"],["In progress",cnt("accepted")+cnt("preparing"),"--teal"],["Delivered",cnt("delivered"),"--green"],["Today collected",mvr(todayPaid),"--blue"]]
       .map(([l,n,c])=>`<div class="card"><div class="n" style="color:var(${c})">${n}</div><div class="l">${l}</div></div>`).join("");
-    $("ordList").innerHTML=ords.length?ords.map(o=>{
-      const isPaid=o.paymentStatus==="paid";
-      const canEdit=!isPaid&&o.status!=="delivered"&&o.status!=="cancelled";
-      return`<div class="card">
-        <div class="row spread">
-          <div><strong>${esc(o.code)}</strong>${o.source==="whatsapp"?` <span class="badge" style="background:#25D366;color:#fff">📲 WhatsApp</span>`:""}</div>
-          <div style="text-align:right">${statusBadges(o)}</div>
-        </div>
-        <div class="muted" style="margin:5px 0 8px">${fmtDate(o.createdAt)} · ${esc(o.customer?.name)} · ${esc(o.customer?.phone)}<br>${esc(o.customer?.address)}${o.customer?.note?`<br>📝 ${esc(o.customer.note)}`:""}</div>
-        ${o.transferSlip?`<div style="margin-bottom:10px">
-          <img src="${safeSrc(o.transferSlip)}" onclick="viewSlip(${ja(o.id)})" style="max-width:100%;max-height:110px;border-radius:8px;border:1px solid var(--line);cursor:zoom-in;display:block">
-          <div class="row" style="margin-top:6px;gap:6px">
-            <button class="btn btn-o btn-sm" onclick="viewSlip(${ja(o.id)})">🔍 View slip</button>
-            ${o.paymentStatus==="pending_transfer"?`<button class="btn btn-p btn-sm" onclick="confirmPay(${ja(o.id)})">✅ Confirm payment</button>`:""}
-          </div></div>`:""}
-        ${o.paymentStatus==="pending_transfer"&&!o.transferSlip?`<div style="background:var(--mango-soft);padding:8px 12px;border-radius:8px;margin-bottom:8px">💳 Customer reports a card payment — check your card dashboard, then <button class="btn btn-p btn-sm" style="margin-left:6px" onclick="confirmPay(${ja(o.id)})">✅ Confirm payment</button></div>`:""}
-        ${o.paymentStatus==="refund_requested"?`<div style="background:var(--purple-soft);color:var(--purple);padding:8px 12px;border-radius:8px;margin-bottom:8px;font-weight:600">
-          ⚠️ Customer requested refund
-          <button class="btn btn-sm btn-o" style="margin-left:8px" onclick="markRefunded(${ja(o.id)})">Mark refunded</button></div>`:""}
-        ${o.items.map(i=>`<div class="row spread" style="padding:3px 0"><span>${esc(i.name)} × ${i.qty}</span><span class="price">${mvr(i.price*i.qty)}</span></div>`).join("")}
-        ${o.discount&&o.discount.amount?`<div class="row spread" style="padding:3px 0;color:var(--green)"><span>Discount (${esc(o.discount.code)})</span><span>− ${mvr(o.discount.amount)}</span></div>`:""}
-        <div class="row spread" style="margin:8px 0 10px;border-top:1px solid var(--line);padding-top:8px"><strong>Total</strong><strong class="price">${mvr(o.total)}</strong></div>
-        ${o.status!=="delivered"&&o.status!=="cancelled"?`<div class="row">
-          <label style="margin:0;font-size:12px;white-space:nowrap">Set status:</label>
-          <select onchange="setStatus(${ja(o.id)},this.value)" style="width:auto;padding:6px 8px;font-size:13px">
-            ${(isPaid?FLOW.slice(Math.max(0,FLOW.indexOf(o.status))):FLOW).map(s=>`<option value="${s}" ${o.status===s?"selected":""}>${SL[s]}</option>`).join("")}
-            ${!isPaid?`<option value="cancelled">Cancelled</option>`:""}
-          </select>
-          ${canEdit?`<button class="btn btn-o btn-sm" onclick="addItemsToOrder(${ja(o.id)})">+ Items</button>
-          <button class="btn btn-ghost btn-sm" onclick="editOrder(${ja(o.id)})">Edit</button>`:""}
-        </div>`:""}
-      </div>`
-    }).join(""):`<div class="empty"><div class="big">📭</div>No orders yet. Share your store with customers.</div>`;
+    renderOrdList();
   },()=>$("ordList").innerHTML=`<div class="empty">Could not load orders.</div>`);
   unsub.push(u);
 }
+const ORD_FILTERS=[["all","All"],["new","New"],["progress","In progress"],["payment","Needs action"],["delivered","Delivered"],["cancelled","Cancelled"]];
+function ordMatch(o,f){
+  if(f==="all")return true;
+  if(f==="progress")return ["accepted","preparing","out_for_delivery"].includes(o.status);
+  if(f==="payment")return o.paymentStatus==="pending_transfer"||o.paymentStatus==="refund_requested";
+  return o.status===f;
+}
+window.setOrdFilter=f=>{window._ordFilter=f;renderOrdList()};
+window.toggleOrd=id=>{
+  const el=document.querySelector(`.oitem[data-id="${CSS.escape(id)}"]`);if(!el)return;
+  const open=el.classList.toggle("open");
+  open?window._openOrd.add(id):window._openOrd.delete(id);
+};
+window.renderOrdList=()=>{
+  const all=window._ORDS||[],box=$("ordList"),tabs=$("ordTabs");if(!box)return;
+  const f=window._ordFilter,q=(window._ordQ||"").trim().toLowerCase();
+  if(tabs)tabs.innerHTML=ORD_FILTERS.map(([k,l])=>{const n=all.filter(o=>ordMatch(o,k)).length;return`<button class="tab ${f===k?"active":""}" onclick="setOrdFilter(${ja(k)})">${l}${k!=="all"&&n?` (${n})`:""}</button>`}).join("");
+  const list=all.filter(o=>ordMatch(o,f)&&(!q||[o.code,o.customer?.name,o.customer?.phone].some(v=>(v||"").toLowerCase().includes(q))));
+  if(!all.length){box.innerHTML=`<div class="empty"><div class="big">📭</div>No orders yet. Share your store with customers.</div>`;return}
+  if(!list.length){box.innerHTML=`<div class="empty">No orders match this filter.</div>`;return}
+  box.innerHTML=`<div class="ohead"><span>Order</span><span>Date</span><span>Customer</span><span>Items</span><span>Total</span><span>Status</span><span></span></div>`+list.map(o=>{
+    const isPaid=o.paymentStatus==="paid";
+    const canEdit=!isPaid&&o.status!=="delivered"&&o.status!=="cancelled";
+    const nItems=o.items.reduce((s,i)=>s+Number(i.qty||0),0);
+    const needs=o.paymentStatus==="pending_transfer"||o.paymentStatus==="refund_requested";
+    return`<div class="oitem ${window._openOrd.has(o.id)?"open":""}" data-id="${esc(o.id)}">
+      <div class="orow" onclick="toggleOrd(${ja(o.id)})">
+        <span class="c-code"><span class="ocode">${esc(o.code)}</span>${o.source==="whatsapp"?` <span title="WhatsApp order">📲</span>`:""}${needs?` <span title="Needs your action" style="color:var(--mango)">●</span>`:""}</span>
+        <span class="c-date muted">${fmtDate(o.createdAt)}</span>
+        <span class="c-cust"><strong style="font-weight:600">${esc(o.customer?.name)}</strong> <span class="muted">${esc(o.customer?.phone)}</span></span>
+        <span class="c-items muted">${nItems}</span>
+        <span class="c-total price">${mvr(o.total)}</span>
+        <span class="c-status">${statusBadges(o)}</span>
+        <span class="chev">›</span>
+      </div>
+      <div class="odetail"><div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:18px;padding-top:10px">
+        <div>
+          <div class="muted" style="font-weight:600;margin-bottom:4px">Delivery</div>
+          <div>${esc(o.customer?.name)} · <a href="tel:${esc((o.customer?.phone||"").replace(/[^\d+]/g,""))}">${esc(o.customer?.phone)}</a></div>
+          <div class="muted">${esc(o.customer?.address)}</div>
+          ${o.customer?.note?`<div style="margin-top:4px">📝 ${esc(o.customer.note)}</div>`:""}
+          ${o.transferSlip?`<div style="margin-top:10px">
+            <img src="${safeSrc(o.transferSlip)}" onclick="viewSlip(${ja(o.id)})" style="max-width:100%;max-height:110px;border-radius:8px;border:1px solid var(--line);cursor:zoom-in;display:block">
+            <div class="row" style="margin-top:6px;gap:6px">
+              <button class="btn btn-o btn-sm" onclick="viewSlip(${ja(o.id)})">🔍 View slip</button>
+              ${o.paymentStatus==="pending_transfer"?`<button class="btn btn-p btn-sm" onclick="confirmPay(${ja(o.id)})">✅ Confirm payment</button>`:""}
+            </div></div>`:""}
+          ${o.paymentStatus==="pending_transfer"&&!o.transferSlip?`<div style="background:var(--mango-soft);padding:8px 12px;border-radius:8px;margin-top:10px">💳 Customer reports a card payment — check your card dashboard, then <button class="btn btn-p btn-sm" style="margin-left:6px" onclick="confirmPay(${ja(o.id)})">✅ Confirm payment</button></div>`:""}
+          ${o.paymentStatus==="refund_requested"?`<div style="background:var(--purple-soft);color:var(--purple);padding:8px 12px;border-radius:8px;margin-top:10px;font-weight:600">
+            ⚠️ Customer requested refund
+            <button class="btn btn-sm btn-o" style="margin-left:8px" onclick="markRefunded(${ja(o.id)})">Mark refunded</button></div>`:""}
+        </div>
+        <div>
+          <div class="muted" style="font-weight:600;margin-bottom:4px">Items</div>
+          ${o.items.map(i=>`<div class="row spread" style="padding:3px 0"><span>${esc(i.name)} × ${i.qty}</span><span class="price">${mvr(i.price*i.qty)}</span></div>`).join("")}
+          ${o.discount&&o.discount.amount?`<div class="row spread" style="padding:3px 0;color:var(--green)"><span>Discount (${esc(o.discount.code)})</span><span>− ${mvr(o.discount.amount)}</span></div>`:""}
+          <div class="row spread" style="margin:8px 0 10px;border-top:1px solid var(--line);padding-top:8px"><strong>Total</strong><strong class="price">${mvr(o.total)}</strong></div>
+          ${o.status!=="delivered"&&o.status!=="cancelled"?`<div class="row">
+            <label style="margin:0;font-size:12px;white-space:nowrap">Set status:</label>
+            <select onchange="setStatus(${ja(o.id)},this.value)" style="width:auto;padding:6px 8px;font-size:13px">
+              ${(isPaid?FLOW.slice(Math.max(0,FLOW.indexOf(o.status))):FLOW).map(s=>`<option value="${s}" ${o.status===s?"selected":""}>${SL[s]}</option>`).join("")}
+              ${!isPaid?`<option value="cancelled">Cancelled</option>`:""}
+            </select>
+            ${canEdit?`<button class="btn btn-o btn-sm" onclick="addItemsToOrder(${ja(o.id)})">+ Items</button>
+            <button class="btn btn-ghost btn-sm" onclick="editOrder(${ja(o.id)})">Edit</button>`:""}
+          </div>`:""}
+        </div>
+      </div></div>
+    </div>`;
+  }).join("");
+};
 window.setStatus=async(id,status)=>{
   if(status==="cancelled"){
     openModal(`<h2>Cancel order</h2>
@@ -2069,15 +2146,27 @@ async function fetchPromos(bizId){
     return res.flatMap(r=>r.docs.map(d=>({id:d.id,...d.data()}))).filter(promoVisible);
   }catch(e){console.warn("promotions",e);return []}
 }
-function salePctFor(prod,promos){
-  let best=0;
+/* best live deal for a product: store/portal sales + individual item offers. Returns {price,pct} or null */
+function dealFor(prod,promos){
+  const base=Number(prod.price)||0;if(!(base>0))return null;
+  let best=base;
   promos.forEach(p=>{
-    if(p.type!=="sale"||!promoLive(p))return;
-    const all=!p.productIds||!p.productIds.length;
-    if(all||p.productIds.includes(prod.id))best=Math.max(best,Number(p.percent)||0);
+    if(!promoLive(p))return;
+    if(p.type==="sale"){
+      const all=!p.productIds||!p.productIds.length;
+      if(all||p.productIds.includes(prod.id))best=Math.min(best,base*(100-(Number(p.percent)||0))/100);
+    }else if(p.type==="item"){
+      const it=(p.items||[]).find(i=>i.productId===prod.id);if(!it)return;
+      const v=Number(it.value)||0;
+      if(it.kind==="price"){if(v>0)best=Math.min(best,v)}
+      else if(v>0&&v<100)best=Math.min(best,base*(100-v)/100);
+    }
   });
-  return best;
+  best=Math.round(best*100)/100;
+  if(best>=base)return null;
+  return{price:best,pct:Math.max(1,Math.round((1-best/base)*100))};
 }
+function itemOfferText(it){return it.kind==="price"?mvr(it.value):Number(it.value)+"% off"}
 function promoBannerHTML(promos){
   if(!promos.length)return "";
   return `<div class="promo-strip">${promos.map(p=>{
@@ -2089,6 +2178,10 @@ function promoBannerHTML(promos){
     }
     if(p.type==="sale"){
       return `<div class="promo">🔥 <strong>${esc(p.title||"Sale")}</strong> — ${p.percent}% off ${p.productIds&&p.productIds.length?"selected items":"everything"}${until}<div class="muted">${who}</div></div>`;
+    }
+    if(p.type==="item"){
+      const its=p.items||[],shown=its.slice(0,3).map(i=>`${esc(i.name)} <strong>${itemOfferText(i)}</strong>`).join(" · ");
+      return `<div class="promo">🏷️ <strong>${esc(p.title||"Item offer")}</strong> — ${shown}${its.length>3?` · +${its.length-3} more`:""}${until}<div class="muted">${who}</div></div>`;
     }
     const won=p.winnerCode?` · 🏆 Winner: <strong>${esc(p.winnerName||"")}</strong> (${esc(p.winnerCode.slice(0,5))}•••)`:"";
     return `<div class="promo">🎟️ <strong>${esc(p.title||"Lucky draw")}</strong> — win ${esc(p.prize||"a prize")}! Spend ${mvr(p.minOrder||0)}+ (paid orders enter automatically)${until}${won}<div class="muted">${who}</div></div>`;
@@ -2119,6 +2212,7 @@ function promoManager(scope){
       <div class="row">
         <button class="btn btn-p btn-sm" onclick="promoForm(${ja(scope)},'discount')">🎁 Discount code</button>
         <button class="btn btn-p btn-sm" onclick="promoForm(${ja(scope)},'sale')">🔥 Sale</button>
+        ${scope==="business"?`<button class="btn btn-p btn-sm" onclick="promoForm(${ja(scope)},'item')">🏷️ Item offer</button>`:""}
         <button class="btn btn-p btn-sm" onclick="promoForm(${ja(scope)},'draw')">🎟️ Lucky draw</button>
       </div></div>
     <div class="grid grid-2" id="promoList"><div class="empty">Loading…</div></div>`;
@@ -2134,9 +2228,10 @@ function promoManager(scope){
 function promoCard(p){
   const t=todayStr();
   const st=p.active===false?["Paused","b-suspended"]:promoEnded(p)?["Ended","b-cancelled"]:(p.start&&p.start>t)?["Scheduled","b-pending"]:["Live","b-active"];
-  const icon=p.type==="discount"?"🎁":p.type==="sale"?"🔥":"🎟️";
+  const icon=p.type==="discount"?"🎁":p.type==="sale"?"🔥":p.type==="item"?"🏷️":"🎟️";
   let detail="";
-  if(p.type==="discount")detail=`Code <strong style="font-family:monospace">${esc(p.code)}</strong> · ${p.kind==="percent"?p.value+"% off":mvr(p.value)+" off"}${p.minOrder?` · min ${mvr(p.minOrder)}`:""}`;
+  if(p.type==="item"){const its=p.items||[];detail=`${its.length} item${its.length===1?"":"s"} on offer<div class="muted" style="margin-top:3px">${its.slice(0,4).map(i=>`${esc(i.name)} — ${itemOfferText(i)}`).join("<br>")}${its.length>4?`<br>+${its.length-4} more`:""}</div>`}
+  else if(p.type==="discount")detail=`Code <strong style="font-family:monospace">${esc(p.code)}</strong> · ${p.kind==="percent"?p.value+"% off":mvr(p.value)+" off"}${p.minOrder?` · min ${mvr(p.minOrder)}`:""}`;
   else if(p.type==="sale")detail=`${p.percent}% off · ${p.productIds&&p.productIds.length?p.productIds.length+" selected product"+(p.productIds.length>1?"s":""):"all products"}`;
   else detail=`Prize: <strong>${esc(p.prize||"")}</strong> · spend ${mvr(p.minOrder||0)}+ (paid orders)`;
   return `<div class="card">
@@ -2151,21 +2246,22 @@ function promoCard(p){
       <button class="btn btn-danger btn-sm" onclick="delPromo(${ja(p.id)})">Delete</button>
     </div></div>`;
 }
+window.filterPmItems=v=>{const q=(v||"").toLowerCase();document.querySelectorAll("#pmItemBox .pm-item").forEach(r=>r.style.display=!q||r.dataset.name.includes(q)?"":"none")};
 window.togglePromo=async id=>{const p=window._PRM[id];if(!p)return;await db.collection("promotions").doc(id).update({active:p.active===false});toast(p.active===false?"Promotion resumed":"Promotion paused")};
 window.delPromo=async id=>{if(confirm("Delete this promotion?"))await db.collection("promotions").doc(id).delete()};
 
 window.promoForm=async(scope,type,id)=>{
   const existing=id?window._PRM[id]:null;
-  const p=existing||{type,active:true,start:todayStr(),end:"",kind:"percent",value:10,percent:10,minOrder:0,productIds:[],title:"",code:"",prize:""};
+  const p=existing||{type,active:true,start:todayStr(),end:"",kind:"percent",value:10,percent:10,minOrder:0,productIds:[],items:[],title:"",code:"",prize:""};
   type=p.type;
   let prods=[];
-  if(type==="sale"&&scope==="business"){
+  if((type==="sale"||type==="item")&&scope==="business"){
     try{prods=(await db.collection("businesses").doc(myBiz.id).collection("products").get()).docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>a.name.localeCompare(b.name))}catch(e){}
   }
   const allSel=!p.productIds||!p.productIds.length;
-  const names={discount:"discount code",sale:"sale",draw:"lucky draw"};
+  const names={discount:"discount code",sale:"sale",item:"item offer",draw:"lucky draw"};
   openModal(`<h2>${id?"Edit":"New"} ${names[type]}</h2>
-    <label>Title</label><input id="pmTitle" value="${esc(p.title||"")}" placeholder="${type==="discount"?"e.g. Welcome discount":type==="sale"?"e.g. Weekend sale":"e.g. Eid lucky draw"}">
+    <label>Title</label><input id="pmTitle" value="${esc(p.title||"")}" placeholder="${type==="discount"?"e.g. Welcome discount":type==="sale"?"e.g. Weekend sale":type==="item"?"e.g. Deal of the week":"e.g. Eid lucky draw"}">
     <div class="row" style="flex-wrap:nowrap"><div style="flex:1"><label>Starts</label><input type="date" id="pmStart" value="${esc(p.start||"")}"></div><div style="flex:1"><label>Ends ${type==="draw"?"":"(optional)"}</label><input type="date" id="pmEnd" value="${esc(p.end||"")}"></div></div>
     ${type==="discount"?`
       <label>Promo code</label><input id="pmCode" value="${esc(p.code||"")}" placeholder="e.g. SAVE10" style="text-transform:uppercase">
@@ -2178,6 +2274,20 @@ window.promoForm=async(scope,type,id)=>{
         <div id="pmProdBox" style="display:${allSel?"none":"block"};max-height:200px;overflow:auto;border:1.5px solid var(--line);border-radius:10px;padding:8px;margin-top:8px">
           ${prods.map(x=>`<label class="row" style="display:flex;margin:4px 0;font-weight:500"><input type="checkbox" class="pmProd" value="${x.id}" style="width:auto" ${(p.productIds||[]).includes(x.id)?"checked":""}> ${esc(x.name)} <span class="muted">${mvr(x.price)}</span></label>`).join("")||`<span class="muted">No products yet.</span>`}
         </div>`:`<p class="muted" style="margin-top:10px">Applies to every product in every store.</p>`}`:""}
+    ${type==="item"?`
+      <label>Items on offer <span class="muted">— tick an item and set its own deal</span></label>
+      <input id="pmItemQ" placeholder="Search products…" oninput="filterPmItems(this.value)" style="margin-bottom:6px">
+      <div id="pmItemBox" style="max-height:280px;overflow:auto;border:1.5px solid var(--line);border-radius:10px;padding:4px 10px">
+        ${prods.map(x=>{const it=(p.items||[]).find(i=>i.productId===x.id);return `<div class="pm-item" data-name="${esc((x.name||"").toLowerCase())}">
+          <input type="checkbox" class="pmItemChk" value="${esc(x.id)}" data-name="${esc(x.name)}" data-price="${Number(x.price)||0}" style="width:auto" ${it?"checked":""}>
+          <div style="flex:1;min-width:0"><div style="font-weight:600;font-size:14px;line-height:1.3">${esc(x.name)}</div><div class="muted">${mvr(x.price)}</div></div>
+          <select class="pmItemKind" style="width:auto;padding:6px;font-size:13px" onchange="this.parentNode.querySelector('.pmItemChk').checked=true">
+            <option value="percent" ${!it||it.kind==="percent"?"selected":""}>% off</option>
+            <option value="price" ${it&&it.kind==="price"?"selected":""}>Offer price</option></select>
+          <input type="number" class="pmItemVal" min="0" step="0.5" placeholder="${it&&it.kind==="price"?"MVR":"%"}" value="${it?Number(it.value):""}" style="width:78px;padding:6px;font-size:13px" oninput="if(this.value)this.parentNode.querySelector('.pmItemChk').checked=true">
+        </div>`}).join("")||`<div class="muted" style="padding:8px 0">No products yet — add products first.</div>`}
+      </div>
+      <p class="muted" style="margin-top:6px">Each item shows its offer price on your store with the original price crossed out.</p>`:""}
     ${type==="draw"?`
       <label>Prize</label><input id="pmPrize" value="${esc(p.prize||"")}" placeholder="e.g. MVR 500 grocery voucher">
       <label>Minimum order to enter (MVR)</label><input type="number" min="0" id="pmMin" value="${p.minOrder||0}">
@@ -2209,6 +2319,17 @@ window.promoForm=async(scope,type,id)=>{
         if(!productIds.length){toast("Pick at least one product");return}
       }
       Object.assign(data,{percent,productIds});
+    }else if(type==="item"){
+      const items=[];
+      for(const row of document.querySelectorAll("#pmItemBox .pm-item")){
+        const chk=row.querySelector(".pmItemChk");if(!chk.checked)continue;
+        const kind=row.querySelector(".pmItemKind").value,value=Number(row.querySelector(".pmItemVal").value),orig=Number(chk.dataset.price)||0;
+        if(kind==="percent"&&!(value>0&&value<=90)){toast(`${chk.dataset.name}: enter a discount between 1 and 90%`);return}
+        if(kind==="price"&&!(value>0&&(!orig||value<orig))){toast(`${chk.dataset.name}: offer price must be below ${mvr(orig)}`);return}
+        items.push({productId:chk.value,name:chk.dataset.name,kind,value,origPrice:orig});
+      }
+      if(!items.length){toast("Tick at least one item and set its deal");return}
+      Object.assign(data,{items});
     }else{
       const prize=$("pmPrize").value.trim();
       if(!prize){toast("Describe the prize");return}
