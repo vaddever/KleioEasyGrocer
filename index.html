@@ -270,7 +270,7 @@ td{padding:10px;border-bottom:1px solid var(--line);vertical-align:top}
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.6.0/jspdf.plugin.autotable.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
 <script>
 /* ===== CONFIG — paste your Firebase project details here ===== */
 const firebaseConfig={
@@ -304,8 +304,10 @@ const app=$("app");
 /* SECURITY helpers: ja() = safe JS string literal for inline handlers; safeSrc()/safeUrl() = scheme allow-lists */
 function ja(v){return esc(JSON.stringify(String(v==null?"":v)))}
 function safeSrc(u){u=String(u||"");return /^data:image\/(png|jpe?g|gif|webp);base64,[A-Za-z0-9+\/=]+$/.test(u)||/^https:\/\//i.test(u)?esc(u):""}
+function isImgData(u){return /^data:image\/(png|jpe?g|gif|webp);base64,[A-Za-z0-9+\/=]+$/.test(String(u||""))}
 function safeUrl(u){u=String(u||"").trim();return /^https?:\/\//i.test(u)?esc(u):"#"}
 function lsGet(k,d){try{const v=JSON.parse(localStorage.getItem(k));return v==null?d:v}catch(e){return d}}
+const qn=v=>{const n=Number(v);return Number.isFinite(n)?n:0};
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const mvr=n=>"MVR "+Number(n||0).toFixed(2);
 const fmtDate=ts=>{const d=ts?.toDate?ts.toDate():(ts?new Date(ts):null);return d?d.toLocaleString("en-GB",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}):"—"};
@@ -373,7 +375,7 @@ function calcTotals(items,disc){
 async function newOrderCode(){
   const c="ABCDEFGHJKMNPQRSTUVWXYZ23456789";
   for(let n=0;n<6;n++){
-    let s="EG-";for(let i=0;i<6;i++)s+=c[Math.floor(Math.random()*c.length)];
+    let s="EG-";const r=crypto.getRandomValues(new Uint32Array(8));for(let i=0;i<8;i++)s+=c[r[i]%c.length];
     try{const d=await db.collection("orders").doc(s).get();if(!d.exists)return s}catch(e){return s}
   }
   throw new Error("Could not generate an order code");
@@ -576,7 +578,7 @@ async function vStore(bizId){
           <div style="flex:1"><strong>${esc(p.name)}</strong><div class="muted">${esc(p.desc||"")}</div>${p.salePct?`<div style="margin-top:4px"><span class="price">${mvr(p.salePrice)}</span> <s class="muted">${mvr(p.price)}</s> <span class="badge b-new">-${p.salePct}%</span></div>`:`<div class="price" style="margin-top:4px">${mvr(p.price)}</div>`}</div>
           <div class="qty">
             <button onclick="chQty(${ja(biz.id)},${ja(p.id)},-1)">−</button>
-            <span id="q_${p.id}">${cart[biz.id]?.items[p.id]?.qty||0}</span>
+            <span id="q_${esc(p.id)}">${cart[biz.id]?.items[p.id]?.qty||0}</span>
             <button onclick="chQty(${ja(biz.id)},${ja(p.id)},1)">+</button>
           </div>
         </div>`).join(""):`<div class="empty">No products listed yet.</div>`}
@@ -609,7 +611,7 @@ window.showCart=()=>{
   openModal(`<h2>Your cart</h2>${bids.map(b=>{
     const c=cart[b],total=Object.values(c.items).reduce((s,i)=>s+i.price*i.qty,0);
     return`<div style="margin:14px 0"><strong>${esc(c.bizName)}</strong>
-      ${Object.entries(c.items).map(([,i])=>`<div class="row spread" style="padding:5px 0"><span>${esc(i.name)} × ${i.qty}</span><span class="price">${mvr(i.price*i.qty)}</span></div>`).join("")}
+      ${Object.entries(c.items).map(([,i])=>`<div class="row spread" style="padding:5px 0"><span>${esc(i.name)} × ${qn(i.qty)}</span><span class="price">${mvr(Number(i.price)*qn(i.qty))}</span></div>`).join("")}
       <div class="row spread" style="border-top:1.5px solid var(--line);padding-top:8px"><strong>Total</strong><strong class="price">${mvr(total)}</strong></div>
       <button class="btn btn-p" style="width:100%;margin-top:10px" onclick="checkout(${ja(b)})">Checkout — ${esc(c.bizName)}</button>
       ${c.waNumber?`<button class="btn btn-wa" style="width:100%;margin-top:6px" onclick="orderViaWhatsApp(${ja(b)})">📲 Order via WhatsApp</button>`:""}
@@ -624,14 +626,14 @@ window.checkout=(bizId,mode)=>{
   window._ckDisc=null;
   openModal(`<h2>${wa?"Order via WhatsApp":"Checkout"}</h2><div class="muted" style="margin-bottom:8px">${esc(c.bizName)}</div>
     ${wa?`<p class="muted" style="margin-bottom:6px">📲 Your order is saved in the portal and also sent to the store on WhatsApp.</p>`:""}
-    <label>Your name</label><input id="cName" value="${esc(prof.name||"")}">
-    <label>Phone</label><input id="cPhone" placeholder="7XXXXXX" value="${esc(prof.phone||"")}">
+    <label>Your name</label><input id="cName" maxlength="100" value="${esc(prof.name||"")}">
+    <label>Phone</label><input id="cPhone" maxlength="30" placeholder="7XXXXXX" value="${esc(prof.phone||"")}">
     <label>Delivery address</label>
     <div class="addr-wrap">
-      <input id="cAddr" placeholder="House / road / island" autocomplete="off" oninput="filterAddrs(this.value)">
+      <input id="cAddr" maxlength="300" placeholder="House / road / island" autocomplete="off" oninput="filterAddrs(this.value)">
       ${addrs.length?`<div class="addr-sug" id="addrSug">${addrs.map(a=>`<div onclick="pickAddr(${ja(a)})">${esc(a)}</div>`).join("")}</div>`:""}
     </div>
-    <label>Note (optional)</label><input id="cNote">
+    <label>Note (optional)</label><input id="cNote" maxlength="500">
     <label>Promo code (optional)</label>
     <div class="row" style="flex-wrap:nowrap"><input id="cPromo" placeholder="e.g. SAVE10" style="text-transform:uppercase"><button class="btn btn-o btn-sm" type="button" onclick="applyPromo(${ja(bizId)})">Apply</button></div>
     <div id="promoMsg" class="muted" style="margin-top:4px"></div>
@@ -774,7 +776,7 @@ function trackLive(code){
       ${slipPending?`<div style="border-top:1px solid var(--line);padding-top:12px;margin-top:4px">
         <p class="muted">⏳ Payment submitted — waiting for the store to confirm.</p></div>`:""}
       <div style="border-top:1px solid var(--line);padding-top:12px;margin-top:8px">
-        ${o.items.map(i=>`<div class="row spread" style="padding:3px 0"><span>${esc(i.name)} × ${i.qty}</span><span class="price">${mvr(i.price*i.qty)}</span></div>`).join("")}
+        ${o.items.map(i=>`<div class="row spread" style="padding:3px 0"><span>${esc(i.name)} × ${qn(i.qty)}</span><span class="price">${mvr(Number(i.price)*qn(i.qty))}</span></div>`).join("")}
         ${o.discount&&o.discount.amount?`<div class="row spread" style="padding:3px 0;color:var(--green)"><span>Discount (${esc(o.discount.code)})</span><span>− ${mvr(o.discount.amount)}</span></div>`:""}
         <div class="row spread" style="margin-top:8px"><strong>Total</strong><strong class="price">${mvr(o.total)}</strong></div>
       </div>
@@ -982,6 +984,7 @@ function bizOrders(){
       <input id="ordQ" placeholder="Search code, name or phone…" oninput="window._ordQ=this.value;renderOrdList()" style="max-width:260px">
     </div>
     <div class="card olist" id="ordList"><div class="empty">Loading orders…</div></div>`;
+  loadOrderRefs();
   const u=db.collection("orders").where("bizId","==",myBiz.id).limit(200).onSnapshot(snap=>{
     const ords=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.createdAt?.seconds||0)-(a.createdAt?.seconds||0));
     window._BO=Object.fromEntries(ords.map(o=>[o.id,o]));
@@ -993,6 +996,39 @@ function bizOrders(){
     renderOrdList();
   },()=>$("ordList").innerHTML=`<div class="empty">Could not load orders.</div>`);
   unsub.push(u);
+}
+/* ── order integrity check: customers place orders from their own browser, so prices could be tampered with ── */
+async function loadOrderRefs(){
+  window._ordRef=null;
+  try{
+    const [ps,bp,pp]=await Promise.all([
+      db.collection("businesses").doc(myBiz.id).collection("products").get(),
+      db.collection("promotions").where("bizId","==",myBiz.id).get(),
+      db.collection("promotions").where("scope","==","portal").get()]);
+    const promos=[...bp.docs,...pp.docs].map(d=>({id:d.id,...d.data()}));
+    window._ordRef={prods:Object.fromEntries(ps.docs.map(d=>[d.id,{id:d.id,...d.data()}])),promos,
+      anyTime:promos.map(p=>({...p,active:true,start:"",end:""}))};
+    renderOrdList();
+  }catch(e){console.warn("order check unavailable",e)}
+}
+function orderIssues(o){
+  const R=window._ordRef;if(!R||o.status==="cancelled")return [];
+  const out=[],items=o.items||[];
+  items.forEach(i=>{
+    const q=Number(i.qty);
+    if(!(Number.isInteger(q)&&q>0&&q<=1000))out.push(`${i.name}: unusual quantity`);
+    const pr=R.prods[i.productId];
+    if(!pr){if(!o.edited)out.push(`${i.name}: not one of your products`);return}
+    const d=dealFor(pr,R.anyTime),lowest=Math.min(Number(pr.price)||0,d?d.price:Infinity);
+    if(Number(i.price)<lowest-0.01)out.push(`${i.name}: charged ${mvr(i.price)}, your price is ${mvr(lowest)}`);
+  });
+  if(o.discount){
+    const ok=R.promos.some(p=>p.type==="discount"&&p.code===o.discount.code&&p.kind===o.discount.kind&&Number(p.value)===Number(o.discount.value));
+    if(!ok)out.push(`Discount code ${o.discount.code||"?"} doesn't match any of your promotions`);
+  }
+  const t=calcTotals(items,o.discount||null);
+  if(Math.abs(t.total-Number(o.total))>0.01)out.push(`Total should be ${mvr(t.total)}, order says ${mvr(o.total)}`);
+  return out;
 }
 const ORD_FILTERS=[["all","All"],["new","New"],["progress","In progress"],["payment","Needs action"],["delivered","Delivered"],["cancelled","Cancelled"]];
 function ordMatch(o,f){
@@ -1019,9 +1055,10 @@ window.renderOrdList=()=>{
     const canEdit=!isPaid&&o.status!=="delivered"&&o.status!=="cancelled";
     const nItems=o.items.reduce((s,i)=>s+Number(i.qty||0),0);
     const needs=o.paymentStatus==="pending_transfer"||o.paymentStatus==="refund_requested";
+    const issues=orderIssues(o);
     return`<div class="oitem ${window._openOrd.has(o.id)?"open":""}" data-id="${esc(o.id)}">
       <div class="orow" onclick="toggleOrd(${ja(o.id)})">
-        <span class="c-code"><span class="ocode">${esc(o.code)}</span>${o.source==="whatsapp"?` <span title="WhatsApp order">📲</span>`:""}${needs?` <span title="Needs your action" style="color:var(--mango)">●</span>`:""}</span>
+        <span class="c-code"><span class="ocode">${esc(o.code)}</span>${o.source==="whatsapp"?` <span title="WhatsApp order">📲</span>`:""}${needs?` <span title="Needs your action" style="color:var(--mango)">●</span>`:""}${issues.length?` <span title="Prices don't match — check before accepting" style="color:var(--red)">⚠️</span>`:""}</span>
         <span class="c-date muted">${fmtDate(o.createdAt)}</span>
         <span class="c-cust"><strong style="font-weight:600">${esc(o.customer?.name)}</strong> <span class="muted">${esc(o.customer?.phone)}</span></span>
         <span class="c-items muted">${nItems}</span>
@@ -1029,7 +1066,7 @@ window.renderOrdList=()=>{
         <span class="c-status">${statusBadges(o)}</span>
         <span class="chev">›</span>
       </div>
-      <div class="odetail"><div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:18px;padding-top:10px">
+      <div class="odetail">${issues.length?`<div class="banner banner-red" style="margin:10px 0 0">⚠️ <div><strong>Check this order before accepting — it doesn't match your store:</strong><br>${issues.map(esc).join("<br>")}</div></div>`:""}<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:18px;padding-top:10px">
         <div>
           <div class="muted" style="font-weight:600;margin-bottom:4px">Delivery</div>
           <div>${esc(o.customer?.name)} · <a href="tel:${esc((o.customer?.phone||"").replace(/[^\d+]/g,""))}">${esc(o.customer?.phone)}</a></div>
@@ -1048,7 +1085,7 @@ window.renderOrdList=()=>{
         </div>
         <div>
           <div class="muted" style="font-weight:600;margin-bottom:4px">Items</div>
-          ${o.items.map(i=>`<div class="row spread" style="padding:3px 0"><span>${esc(i.name)} × ${i.qty}</span><span class="price">${mvr(i.price*i.qty)}</span></div>`).join("")}
+          ${o.items.map(i=>`<div class="row spread" style="padding:3px 0"><span>${esc(i.name)} × ${qn(i.qty)}</span><span class="price">${mvr(Number(i.price)*qn(i.qty))}</span></div>`).join("")}
           ${o.discount&&o.discount.amount?`<div class="row spread" style="padding:3px 0;color:var(--green)"><span>Discount (${esc(o.discount.code)})</span><span>− ${mvr(o.discount.amount)}</span></div>`:""}
           <div class="row spread" style="margin:8px 0 10px;border-top:1px solid var(--line);padding-top:8px"><strong>Total</strong><strong class="price">${mvr(o.total)}</strong></div>
           ${o.status!=="delivered"&&o.status!=="cancelled"?`<div class="row">
@@ -1106,6 +1143,7 @@ window.viewSlip=id=>{
 window.downloadSlip=id=>{
   const o=window._BO?.[id];if(!o?.transferSlip)return;
   const a=document.createElement("a");
+  if(!isImgData(o.transferSlip)){toast("This slip can't be downloaded");return}
   a.href=o.transferSlip;
   a.download=`slip-${o.code}.jpg`;
   document.body.appendChild(a);a.click();document.body.removeChild(a);
@@ -1117,7 +1155,7 @@ window.editOrder=id=>{
   openModal(`<h2>Edit items — ${esc(o.code)}</h2><p class="muted">Payment: ${PL[o.paymentStatus||"unpaid"]}</p>
     <div id="editItems">${o.items.map((i,idx)=>`
       <div class="row spread" style="padding:8px 0"><span>${esc(i.name)} — ${mvr(i.price)}</span>
-      <input type="number" min="0" value="${i.qty}" data-idx="${idx}" style="width:80px"></div>`).join("")}</div>
+      <input type="number" min="0" value="${qn(i.qty)}" data-idx="${idx}" style="width:80px"></div>`).join("")}</div>
     <button class="btn btn-p" style="width:100%;margin-top:12px" id="saveEditBtn">Save changes</button>`);
   $("saveEditBtn").onclick=async()=>{
     const items=o.items.map((i,idx)=>({...i,qty:Number(document.querySelector(`#editItems input[data-idx="${idx}"]`).value)||0})).filter(i=>i.qty>0);
@@ -1135,7 +1173,7 @@ window.addItemsToOrder=async id=>{
     <div style="max-height:320px;overflow:auto">${prods.map(p=>`
       <div class="row spread" style="padding:8px 0">
         <span>${p.imageData?`<img src="${safeSrc(p.imageData)}" style="width:32px;height:32px;border-radius:6px;object-fit:cover;vertical-align:middle;margin-right:6px">`:""}${esc(p.name)} — ${mvr(p.price)}</span>
-        <input type="number" min="0" value="0" data-pid="${p.id}" data-name="${esc(p.name)}" data-price="${p.price}" style="width:70px">
+        <input type="number" min="0" value="0" data-pid="${esc(p.id)}" data-name="${esc(p.name)}" data-price="${qn(p.price)}" style="width:70px">
       </div>`).join("")}</div>
     <button class="btn btn-p" style="width:100%;margin-top:14px" id="doAddItems">Add to order</button>`);
   $("doAddItems").onclick=async()=>{
@@ -1493,7 +1531,7 @@ window.dlBizPDF=()=>{
   doc.text(`Orders: ${ords.length}   Revenue: MVR ${rev.toFixed(2)}   Collected: MVR ${col.toFixed(2)}`,14,52);
   doc.autoTable({startY:58,
     head:[["Code","Date","Customer","Items","Total","Status","Payment"]],
-    body:ords.map(o=>[o.code,o.createdAt?.toDate?o.createdAt.toDate().toLocaleDateString("en-GB"):"",`${o.customer?.name||""} ${o.customer?.phone||""}`,o.items.map(i=>`${i.name} ×${i.qty}`).join(", "),"MVR "+Number(o.total||0).toFixed(2),SL[o.status]||o.status,PL[o.paymentStatus||"unpaid"]||""]),
+    body:ords.map(o=>[o.code,o.createdAt?.toDate?o.createdAt.toDate().toLocaleDateString("en-GB"):"",`${o.customer?.name||""} ${o.customer?.phone||""}`,o.items.map(i=>`${i.name} ×${qn(i.qty)}`).join(", "),"MVR "+Number(o.total||0).toFixed(2),SL[o.status]||o.status,PL[o.paymentStatus||"unpaid"]||""]),
     styles:{fontSize:8,cellPadding:3},headStyles:{fillColor:[14,138,132]},alternateRowStyles:{fillColor:[243,249,248]}
   });
   doc.save(`${myBiz.name||"report"}-${from.toISOString().slice(0,10)}.pdf`);
@@ -1518,6 +1556,7 @@ function vAdmin(){
     return;
   }
   app.innerHTML=`
+    ${user.emailVerified?"":`<div class="banner banner-amber">⚠️ <div><strong>Verify your admin email.</strong> Admin actions are blocked until this email address is verified. After clicking the link in the email, sign out and sign in again.</div><button class="btn btn-p btn-sm" onclick="sendVerify()">Send email</button></div>`}
     <div class="row spread" style="margin-bottom:16px"><h2>Portal admin</h2>
       <div class="row"><span class="muted">${esc(user.email)}</span><button class="btn btn-ghost btn-sm" onclick="auth.signOut()">Sign out</button></div></div>
     <div class="tabs">
@@ -1532,6 +1571,7 @@ function vAdmin(){
   adminTab("biz");
   watchSubRequests();
 }
+window.sendVerify=async()=>{try{await user.sendEmailVerification();toast("Verification email sent — check your inbox")}catch(e){toast(authErr(e))}};
 window.adminTab=t=>{
   ["Biz","Subs","Promos","Catalog","Report","Plans"].forEach(x=>{const el=$("at"+x);if(el)el.classList.remove("active")});
   const el=$("at"+t[0].toUpperCase()+t.slice(1));if(el)el.classList.add("active");
@@ -1552,7 +1592,7 @@ function adminBiz(){
       ${bizs.map(b=>{const exp=b.planExpiry?new Date(b.planExpiry.toDate?b.planExpiry.toDate():b.planExpiry):null,expired=exp&&exp<new Date();
         return`<tr><td><strong>${esc(b.name)}</strong><div class="muted">${esc(b.category||"")} · ${esc(b.island||"")}</div></td>
         <td class="muted">${esc(b.ownerEmail||(window._PRIV&&window._PRIV[b.id]&&window._PRIV[b.id].ownerEmail)||"")}<br>${esc(b.phone||"")}</td>
-        <td><span class="badge b-${b.status}">${b.status}</span>${b.suspendReason==="expired"?`<div class="muted">plan expired</div>`:""}</td>
+        <td><span class="badge b-${esc(b.status)}">${esc(b.status)}</span>${b.suspendReason==="expired"?`<div class="muted">plan expired</div>`:""}</td>
         <td>${esc(b.plan||"none")}${exp?`<div class="muted" ${expired?'style="color:var(--red)"':''}>${expired?"expired":"until"} ${exp.toLocaleDateString("en-GB")}</div>`:""}</td>
         <td><div class="row">
           ${b.status==="pending"?`<button class="btn btn-p btn-sm" onclick="setBizSt(${ja(b.id)},'active')">Approve</button>`:""}
@@ -1817,7 +1857,7 @@ function shareStore(url,name){
     <p class="muted">Send this store link to customers so they can order directly.</p>
     <input value="${esc(url)}" id="shareUrl" readonly onclick="this.select()" style="margin:10px 0">
     <div class="row">
-      <a href="https://wa.me/?text=${encodeURIComponent("Order groceries from "+name+" on Eazy Grocer: "+url)}" target="_blank" class="btn btn-wa" style="flex:1">📲 WhatsApp</a>
+      <a href="https://wa.me/?text=${encodeURIComponent("Order groceries from "+name+" on Eazy Grocer: "+url)}" target="_blank" rel="noopener noreferrer" class="btn btn-wa" style="flex:1">📲 WhatsApp</a>
       <a href="viber://forward?text=${encodeURIComponent("Order groceries from "+name+": "+url)}" class="btn btn-viber" style="flex:1">📲 Viber</a>
     </div>
     <button class="btn btn-ghost" style="width:100%;margin-top:8px" onclick="navigator.clipboard&&navigator.clipboard.writeText(${ja(url)}).then(()=>toast('Link copied!'))">📋 Copy link</button>`);
@@ -2209,11 +2249,14 @@ window.filterCatModal=v=>{
 /* =========================================================
    PROMOTIONS — discount codes, sales, lucky draws
    ========================================================= */
+function hasWinner(p){return !!(p.winnerMasked||p.winnerCode)}
+function winnerLabel(p){return p.winnerMasked||(p.winnerCode?String(p.winnerCode).slice(0,5)+"•••":"")}
+function maskCode(c){c=String(c||"");return c.slice(0,5)+"•••"+c.slice(-1)}
 function promoLive(p){const t=todayStr();return p.active!==false&&(!p.start||p.start<=t)&&(!p.end||p.end>=t)}
 function promoEnded(p){return !!p.end&&p.end<todayStr()}
 function promoVisible(p){
   if(promoLive(p))return true;
-  if(p.type==="draw"&&p.winnerCode&&p.active!==false)return(Date.now()-new Date((p.end||todayStr())+"T00:00:00"))<14*864e5;
+  if(p.type==="draw"&&hasWinner(p)&&p.active!==false)return(Date.now()-new Date((p.end||todayStr())+"T00:00:00"))<14*864e5;
   return false;
 }
 async function fetchPromos(bizId){
@@ -2251,17 +2294,17 @@ function promoBannerHTML(promos){
     const who=p.scope==="portal"?"All stores":esc(p.bizName||"");
     const until=p.end?` · until ${fmtD(p.end)}`:"";
     if(p.type==="discount"){
-      const off=p.kind==="percent"?p.value+"% off":mvr(p.value)+" off";
+      const off=p.kind==="percent"?qn(p.value)+"% off":mvr(p.value)+" off";
       return `<div class="promo" style="cursor:pointer" title="Tap to copy the code" onclick="copyText(${ja(p.code)})">🎁 <strong>${esc(p.title||"Discount")}</strong> — use code <strong>${esc(p.code)}</strong> for ${off}${p.minOrder?` on orders over ${mvr(p.minOrder)}`:""}${until}<div class="muted">${who}</div></div>`;
     }
     if(p.type==="sale"){
-      return `<div class="promo">🔥 <strong>${esc(p.title||"Sale")}</strong> — ${p.percent}% off ${p.productIds&&p.productIds.length?"selected items":"everything"}${until}<div class="muted">${who}</div></div>`;
+      return `<div class="promo">🔥 <strong>${esc(p.title||"Sale")}</strong> — ${qn(p.percent)}% off ${p.productIds&&p.productIds.length?"selected items":"everything"}${until}<div class="muted">${who}</div></div>`;
     }
     if(p.type==="item"){
       const its=p.items||[],shown=its.slice(0,3).map(i=>`${esc(i.name)} <strong>${itemOfferText(i)}</strong>`).join(" · ");
       return `<div class="promo">🏷️ <strong>${esc(p.title||"Item offer")}</strong> — ${shown}${its.length>3?` · +${its.length-3} more`:""}${until}<div class="muted">${who}</div></div>`;
     }
-    const won=p.winnerCode?` · 🏆 Winner: <strong>${esc(p.winnerName||"")}</strong> (${esc(p.winnerCode.slice(0,5))}•••)`:"";
+    const won=hasWinner(p)?` · 🏆 Winner: <strong>${esc(p.winnerName||"")}</strong> (${esc(winnerLabel(p))})`:"";
     return `<div class="promo">🎟️ <strong>${esc(p.title||"Lucky draw")}</strong> — win ${esc(p.prize||"a prize")}! Spend ${mvr(p.minOrder||0)}+ (paid orders enter automatically)${until}${won}<div class="muted">${who}</div></div>`;
   }).join("")}</div>`;
 }
@@ -2274,7 +2317,7 @@ async function showDrawNote(o){
     if(!draws.length)return;
     const entered=o.paymentStatus==="paid"&&o.status!=="cancelled";
     el.innerHTML=draws.map(p=>`<div class="promo">🎟️ ${
-      p.winnerCode===o.code?`<strong>🏆 Congratulations — you won ${esc(p.prize||"the lucky draw")}!</strong> The store will contact you.`
+      ((o.drawWin&&o.drawWin.promoId===p.id)||p.winnerCode===o.code)?`<strong>🏆 Congratulations — you won ${esc(p.prize||"the lucky draw")}!</strong> The store will contact you.`
       :entered?`You're entered in <strong>${esc(p.title)}</strong> — prize: ${esc(p.prize||"")}`
       :`Complete your payment to enter <strong>${esc(p.title)}</strong> — prize: ${esc(p.prize||"")}`}</div>`).join("");
   }catch(e){}
@@ -2298,10 +2341,20 @@ function promoManager(scope){
   const u=q.onSnapshot(snap=>{
     const list=snap.docs.map(d=>({id:d.id,...d.data()})).filter(p=>p.scope===scope).sort((a,b)=>(b.createdAt?.seconds||0)-(a.createdAt?.seconds||0));
     window._PRM=Object.fromEntries(list.map(p=>[p.id,p]));
+    list.filter(p=>p.winnerCode).forEach(migrateWinner);
     const box=$("promoList");if(!box)return;
     box.innerHTML=list.length?list.map(promoCard).join(""):`<div class="empty"><div class="big">🎁</div>No promotions yet. Create a discount code, a sale or a lucky draw.</div>`;
   },()=>{const b=$("promoList");if(b)b.innerHTML=`<div class="empty">Could not load promotions.</div>`});
   unsub.push(u);
+}
+const _migrated=new Set();
+async function migrateWinner(p){
+  if(_migrated.has(p.id))return;_migrated.add(p.id);
+  try{
+    await db.collection("drawWinners").doc(p.id).set({code:p.winnerCode,bizId:p.bizId||null,drawnAt:p.drawnAt||FV.serverTimestamp()});
+    try{await db.collection("orders").doc(p.winnerCode).update({drawWin:{promoId:p.id,title:p.title||"",prize:p.prize||""}})}catch(e){}
+    await db.collection("promotions").doc(p.id).update({winnerMasked:maskCode(p.winnerCode),winnerCode:FV.delete()});
+  }catch(e){console.warn("winner migration",e)}
 }
 function promoCard(p){
   const t=todayStr();
@@ -2310,18 +2363,18 @@ function promoCard(p){
   let detail="",full="";
   if(p.type==="item"){const its=p.items||[];full=its.map(i=>`${i.name} — ${itemOfferText(i).replace(/<[^>]*>/g,"")}`).join("\n");
     detail=`${its.length} item${its.length===1?"":"s"}: ${its.slice(0,3).map(i=>`${esc(i.name)} <strong>${itemOfferText(i)}</strong>`).join(", ")}${its.length>3?` +${its.length-3} more`:""}`}
-  else if(p.type==="discount")detail=`Code <strong style="font-family:monospace">${esc(p.code)}</strong> · ${p.kind==="percent"?p.value+"% off":mvr(p.value)+" off"}${p.minOrder?` · min ${mvr(p.minOrder)}`:""}`;
-  else if(p.type==="sale")detail=`${p.percent}% off · ${p.productIds&&p.productIds.length?p.productIds.length+" selected product"+(p.productIds.length>1?"s":""):"all products"}`;
+  else if(p.type==="discount")detail=`Code <strong style="font-family:monospace">${esc(p.code)}</strong> · ${p.kind==="percent"?qn(p.value)+"% off":mvr(p.value)+" off"}${p.minOrder?` · min ${mvr(p.minOrder)}`:""}`;
+  else if(p.type==="sale")detail=`${qn(p.percent)}% off · ${p.productIds&&p.productIds.length?p.productIds.length+" selected product"+(p.productIds.length>1?"s":""):"all products"}`;
   else detail=`Prize: <strong>${esc(p.prize||"")}</strong> · spend ${mvr(p.minOrder||0)}+`;
   const dates=`${fmtD(p.start)}${p.end?" – "+fmtD(p.end):" onwards"}`;
   return `<div class="prow">
     <div class="pico">${icon}</div>
     <div class="pbody">
       <div class="ptitle"><strong><span class="pico-i">${icon} </span>${esc(p.title)}</strong><span class="pst2 ${st[1]}"><i></i>${st[0]}</span></div>
-      <div class="pdet" title="${esc(full)}">${detail} <span class="pdates">· ${dates}</span>${p.winnerCode?` <span style="color:var(--green);font-weight:600">· 🏆 ${esc(p.winnerName||"")} (${esc(p.winnerCode)})</span>`:""}</div>
+      <div class="pdet" title="${esc(full)}">${detail} <span class="pdates">· ${dates}</span>${hasWinner(p)?` <span style="color:var(--green);font-weight:600">· 🏆 ${esc(p.winnerName||"")} (${esc(winnerLabel(p))})</span>`:""}</div>
     </div>
     <div class="iacts">
-      ${p.type==="draw"?(p.winnerCode?`<button class="ibtn ib-edit" title="Winner details" aria-label="Winner details" onclick="viewWinner(${ja(p.id)})">${ICO.trophy}</button>`:`<button class="ibtn ib-go" title="Run draw" aria-label="Run draw" onclick="runDraw(${ja(p.id)})">${ICO.dice}</button>`):""}
+      ${p.type==="draw"?(hasWinner(p)?`<button class="ibtn ib-edit" title="Winner details" aria-label="Winner details" onclick="viewWinner(${ja(p.id)})">${ICO.trophy}</button>`:`<button class="ibtn ib-go" title="Run draw" aria-label="Run draw" onclick="runDraw(${ja(p.id)})">${ICO.dice}</button>`):""}
       <button class="ibtn ib-edit" title="Edit" aria-label="Edit" onclick="promoForm(${ja(p.scope)},${ja(p.type)},${ja(p.id)})">${ICO.edit}</button>
       <button class="ibtn ib-vis" title="${p.active===false?"Resume":"Pause"}" aria-label="${p.active===false?"Resume":"Pause"}" onclick="togglePromo(${ja(p.id)})">${p.active===false?ICO.play:ICO.pause}</button>
       <button class="ibtn ib-del" title="Delete" aria-label="Delete" onclick="delPromo(${ja(p.id)})">${ICO.del}</button>
@@ -2347,13 +2400,13 @@ window.promoForm=async(scope,type,id)=>{
     ${type==="discount"?`
       <label>Promo code</label><input id="pmCode" value="${esc(p.code||"")}" placeholder="e.g. SAVE10" style="text-transform:uppercase">
       <div class="row" style="flex-wrap:nowrap"><div style="flex:1"><label>Type</label><select id="pmKind"><option value="percent" ${p.kind==="percent"?"selected":""}>Percent (%)</option><option value="fixed" ${p.kind==="fixed"?"selected":""}>Fixed (MVR)</option></select></div>
-      <div style="flex:1"><label>Value</label><input type="number" min="0" step="0.5" id="pmValue" value="${p.value}"></div></div>
-      <label>Minimum order (MVR, optional)</label><input type="number" min="0" id="pmMin" value="${p.minOrder||0}">`:""}
+      <div style="flex:1"><label>Value</label><input type="number" min="0" step="0.5" id="pmValue" value="${qn(p.value)}"></div></div>
+      <label>Minimum order (MVR, optional)</label><input type="number" min="0" id="pmMin" value="${qn(p.minOrder)}">`:""}
     ${type==="sale"?`
-      <label>Discount (%)</label><input type="number" min="1" max="90" id="pmPct" value="${p.percent}">
+      <label>Discount (%)</label><input type="number" min="1" max="90" id="pmPct" value="${qn(p.percent)}">
       ${scope==="business"?`<label class="row" style="display:flex;margin-top:12px"><input type="checkbox" id="pmAll" style="width:auto" ${allSel?"checked":""} onchange="document.getElementById('pmProdBox').style.display=this.checked?'none':'block'"> Apply to all my products</label>
         <div id="pmProdBox" style="display:${allSel?"none":"block"};max-height:200px;overflow:auto;border:1.5px solid var(--line);border-radius:10px;padding:8px;margin-top:8px">
-          ${prods.map(x=>`<label class="row" style="display:flex;margin:4px 0;font-weight:500"><input type="checkbox" class="pmProd" value="${x.id}" style="width:auto" ${(p.productIds||[]).includes(x.id)?"checked":""}> ${esc(x.name)} <span class="muted">${mvr(x.price)}</span></label>`).join("")||`<span class="muted">No products yet.</span>`}
+          ${prods.map(x=>`<label class="row" style="display:flex;margin:4px 0;font-weight:500"><input type="checkbox" class="pmProd" value="${esc(x.id)}" style="width:auto" ${(p.productIds||[]).includes(x.id)?"checked":""}> ${esc(x.name)} <span class="muted">${mvr(x.price)}</span></label>`).join("")||`<span class="muted">No products yet.</span>`}
         </div>`:`<p class="muted" style="margin-top:10px">Applies to every product in every store.</p>`}`:""}
     ${type==="item"?`
       <label>Items on offer <span class="muted">— tick an item and set its own deal</span></label>
@@ -2371,7 +2424,7 @@ window.promoForm=async(scope,type,id)=>{
       <p class="muted" style="margin-top:6px">Each item shows its offer price on your store with the original price crossed out.</p>`:""}
     ${type==="draw"?`
       <label>Prize</label><input id="pmPrize" value="${esc(p.prize||"")}" placeholder="e.g. MVR 500 grocery voucher">
-      <label>Minimum order to enter (MVR)</label><input type="number" min="0" id="pmMin" value="${p.minOrder||0}">
+      <label>Minimum order to enter (MVR)</label><input type="number" min="0" id="pmMin" value="${qn(p.minOrder)}">
       <p class="muted" style="margin-top:8px">Every paid order placed between the start and end dates, at or above this amount, gets one entry.</p>`:""}
     <button class="btn btn-p" style="width:100%;margin-top:16px" id="pmSave">Save</button>`);
   $("pmSave").onclick=async()=>{
@@ -2448,7 +2501,7 @@ function winnerHTML(w){
   return `<div style="font-size:30px">🏆</div><div class="draw-spin" style="color:var(--green)">${esc(w.code)}</div>
     <div style="font-weight:700">${esc(w.customer?.name||"")}</div>
     <div class="muted">${esc(w.customer?.phone||"")} · ${esc(w.bizName||"")} · ${mvr(w.total)}</div>
-    ${ph.length===7?`<a class="btn btn-wa btn-sm" style="margin-top:8px" target="_blank" href="https://wa.me/960${ph}">📲 Message on WhatsApp</a>`:""}`;
+    ${ph.length===7?`<a class="btn btn-wa btn-sm" style="margin-top:8px" target="_blank" rel="noopener noreferrer" href="https://wa.me/960${ph}">📲 Message on WhatsApp</a>`:""}`;
 }
 window.doDraw=id=>{
   const es=window._drawEntries||[];if(!es.length)return;
@@ -2468,17 +2521,24 @@ window.doDraw=id=>{
 };
 window.confirmWinner=async id=>{
   const w=window._drawPick;if(!w)return;
-  await db.collection("promotions").doc(id).update({winnerCode:w.code,winnerName:(w.customer?.name||"").split(" ")[0],drawnAt:FV.serverTimestamp(),entries:(window._drawEntries||[]).length});
-  closeModal();toast("🏆 Winner saved: "+w.code);
+  const p=window._PRM[id]||{};
+  try{
+    await db.collection("drawWinners").doc(id).set({code:w.code,bizId:p.bizId||null,drawnAt:FV.serverTimestamp()});
+    await db.collection("promotions").doc(id).update({winnerMasked:maskCode(w.code),winnerName:(w.customer?.name||"").split(" ")[0],drawnAt:FV.serverTimestamp(),entries:(window._drawEntries||[]).length});
+    try{await db.collection("orders").doc(w.code).update({drawWin:{promoId:id,title:p.title||"",prize:p.prize||""}})}catch(e){console.warn(e)}
+    closeModal();toast("🏆 Winner saved: "+w.code);
+  }catch(e){console.error(e);toast("Could not save the winner. Please try again.")}
 };
 window.viewWinner=async id=>{
-  const p=window._PRM[id];if(!p||!p.winnerCode)return;
+  const p=window._PRM[id];if(!p||!hasWinner(p))return;
   openModal(`<h2>🏆 ${esc(p.title)}</h2><div id="winBody" style="text-align:center"><div class="empty">Loading…</div></div>
     <div class="muted" style="margin-top:10px;text-align:center">Prize: ${esc(p.prize||"")}${p.entries?` · drawn from ${p.entries} entries`:""}</div>
     <button class="btn btn-ghost" style="width:100%;margin-top:10px" onclick="closeModal()">Close</button>`);
   try{
-    const d=await db.collection("orders").doc(p.winnerCode).get();
-    $("winBody").innerHTML=d.exists?winnerHTML(d.data()):`<div class="empty">Order ${esc(p.winnerCode)} not found.</div>`;
+    let code=p.winnerCode;
+    if(!code){const w=await db.collection("drawWinners").doc(id).get();code=w.exists?w.data().code:""}
+    const d=code?await db.collection("orders").doc(code).get():null;
+    $("winBody").innerHTML=d&&d.exists?winnerHTML(d.data()):`<div class="empty">Winner order not found.</div>`;
   }catch(e){$("winBody").innerHTML=`<div class="empty">Could not load the winner.</div>`}
 };
 
@@ -2548,6 +2608,7 @@ window.showImg=(src,title,sub,fname,extraBtns)=>{
 };
 window.dlImg=()=>{
   const v=window._imgView;if(!v)return;
+  if(!isImgData(v.src)){toast("This image can't be downloaded");return}
   const a=document.createElement("a");a.href=v.src;a.download=v.fname||"slip.jpg";
   document.body.appendChild(a);a.click();document.body.removeChild(a);
 };
@@ -2592,7 +2653,7 @@ async function bizSubs(){
       </div>`}).join("");
     $("reqHist").innerHTML=reqs.length?`<table><tr><th>Date</th><th>Plan</th><th>Amount</th><th>Status</th></tr>
       ${reqs.map(r=>`<tr><td>${fmtDate(r.createdAt)}</td><td>${esc(r.planName)}</td><td class="price">${mvr(r.price)}</td>
-        <td><span class="badge ${r.status==="approved"?"b-active":r.status==="rejected"?"b-cancelled":"b-pending"}">${r.status}</span>${r.status==="rejected"&&r.rejectReason?`<div class="muted">${esc(r.rejectReason)}</div>`:""}</td></tr>`).join("")}</table>`
+        <td><span class="badge ${r.status==="approved"?"b-active":r.status==="rejected"?"b-cancelled":"b-pending"}">${esc(r.status)}</span>${r.status==="rejected"&&r.rejectReason?`<div class="muted">${esc(r.rejectReason)}</div>`:""}</td></tr>`).join("")}</table>`
       :`<div class="empty" style="padding:20px">No requests yet.</div>`;
   },()=>{const h=$("reqHist");if(h)h.innerHTML=`<div class="empty">Could not load requests.</div>`});
   unsub.push(u);
@@ -2637,7 +2698,20 @@ function watchSubRequests(){
     first=false;
   },()=>{});
 }
+function expectedPlanPrice(r){
+  const pl=(window._subPlans||[]).find(p=>p.name===r.planName);if(!pl)return null;
+  return r.period==="yr"?annualOf(pl).price:Number(pl.price)||0;
+}
+function subMismatch(r){
+  if(!window._subPlans)return "";
+  const e=expectedPlanPrice(r);
+  if(e===null)return "This plan doesn't exist in your current plan list.";
+  if(Math.abs(e-Number(r.price))>0.01)return `Plan price is ${mvr(e)} but the business submitted ${mvr(r.price)}.`;
+  return "";
+}
 function adminSubs(){
+  window._subPlans=null;
+  db.collection("config").doc("plans").get().then(d=>{const c=d.exists?d.data():{};window._subPlans=(c.list&&c.list.length?c.list:DEFAULT_PLANS).map(normPlan);window._reqFilter&&window._reqFilter(window._reqFilterCur||"pending")}).catch(()=>{});
   $("adminBody").innerHTML=`<div class="tabs" id="reqTabs"></div><div class="grid grid-2" id="reqList"><div class="empty">Loading…</div></div>`;
   let filter="pending",all=[];
   const render=()=>{
@@ -2647,9 +2721,10 @@ function adminSubs(){
     window._REQS=Object.fromEntries(all.map(r=>[r.id,r]));
     const list=all.filter(r=>filter==="all"||r.status===filter);
     $("reqList").innerHTML=list.length?list.map(r=>`<div class="card">
-      <div class="row spread"><strong>${esc(r.bizName)}</strong><span class="badge ${r.status==="approved"?"b-active":r.status==="rejected"?"b-cancelled":"b-pending"}">${r.status}</span></div>
+      <div class="row spread"><strong>${esc(r.bizName)}</strong><span class="badge ${r.status==="approved"?"b-active":r.status==="rejected"?"b-cancelled":"b-pending"}">${esc(r.status)}</span></div>
       <div class="muted">${esc(r.ownerEmail||"")} · ${fmtDate(r.createdAt)}</div>
-      <div style="margin:8px 0"><strong>${esc(r.planName)}</strong> · <span class="price">${mvr(r.price)}</span> / ${r.period==="yr"?"year":"month"}${r.billing==="annual"&&r.discountPct?` <span class="badge b-active">annual · ${r.discountPct}% off</span>`:""}</div>
+      <div style="margin:8px 0"><strong>${esc(r.planName)}</strong> · <span class="price">${mvr(r.price)}</span> / ${r.period==="yr"?"year":"month"}${r.billing==="annual"&&r.discountPct?` <span class="badge b-active">annual · ${qn(r.discountPct)}% off</span>`:""}</div>
+      ${r.status==="pending"&&subMismatch(r)?`<div class="banner banner-red" style="margin:6px 0">⚠️ <div>${esc(subMismatch(r))} Check the slip carefully.</div></div>`:""}
       ${r.slip?`<img src="${safeSrc(r.slip)}" onclick="viewReqSlip(${ja(r.id)})" style="max-width:100%;max-height:120px;border-radius:8px;border:1px solid var(--line);cursor:zoom-in;display:block">
         <button class="btn btn-o btn-sm" style="margin-top:6px" onclick="viewReqSlip(${ja(r.id)})">🔍 View / download slip</button>`:""}
       ${r.status==="pending"?`<div class="row" style="margin-top:10px"><button class="btn btn-p btn-sm" onclick="approveReq(${ja(r.id)})">✅ Approve</button><button class="btn btn-danger btn-sm" onclick="rejectReq(${ja(r.id)})">✖ Reject</button></div>`:""}
@@ -2657,7 +2732,7 @@ function adminSubs(){
       ${r.status==="rejected"&&r.rejectReason?`<div class="muted" style="margin-top:6px">Reason: ${esc(r.rejectReason)}</div>`:""}
     </div>`).join(""):`<div class="empty" style="grid-column:1/-1">No ${filter==="all"?"":filter+" "}requests.</div>`;
   };
-  window._reqFilter=f=>{filter=f;render()};
+  window._reqFilter=f=>{filter=f;window._reqFilterCur=f;render()};
   const u=db.collection("subscriptionRequests").onSnapshot(snap=>{
     all=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.createdAt?.seconds||0)-(a.createdAt?.seconds||0));
     render();
@@ -2671,7 +2746,8 @@ window.viewReqSlip=id=>{
 };
 window.approveReq=async id=>{
   const r=window._REQS[id];if(!r||r.status!=="pending")return;
-  if(!confirm(`Approve ${r.planName} for ${r.bizName}?`))return;
+  const mm=subMismatch(r);
+  if(!confirm((mm?"⚠️ "+mm+"\n\n":"")+`Approve ${r.planName} for ${r.bizName}?`))return;
   try{
     const bref=db.collection("businesses").doc(r.bizId);
     const bs=await bref.get();
@@ -2772,7 +2848,7 @@ function statusBadges(o){
   if(s==="accepted"&&p==="pending_transfer")
     return`<span class="badge b-pending_transfer">Accepted · Payment submitted</span>`;
   // For all other states show order status + payment badge separately
-  let html=`<span class="badge b-${s}">${SL[s]}</span>`;
+  let html=`<span class="badge b-${esc(s)}">${SL[s]||esc(s)}</span>`;
   if(p==="paid") html+=`<br><span class="badge b-paid" style="margin-top:4px">✅ Paid</span>`;
   else if(p==="pending_transfer") html+=`<br><span class="badge b-pending_transfer" style="margin-top:4px">Payment submitted</span>`;
   else if(p==="refund_requested") html+=`<br><span class="badge b-refund_requested" style="margin-top:4px">Refund requested</span>`;

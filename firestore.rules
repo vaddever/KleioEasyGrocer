@@ -2,65 +2,99 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    function signedIn()  { return request.auth != null; }
-    function isAdmin()   { return signedIn() && request.auth.token.email == "vaddever@gmail.com" && request.auth.token.email_verified == true; }
-    function bizOwner(b) { return signedIn() && get(/databases/$(database)/documents/businesses/$(b)).data.ownerUid == request.auth.uid; }
-    function changed(keys) { return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys); }
-    function validCode(c) { return c.matches('EG-[a-z0-9]{6}') || c.matches('EG-[A-Z0-9]{6}'); }
+    function signedIn()    { return request.auth != null; }
+    function isAdmin()     { return signedIn() && request.auth.token.email == "vaddever@gmail.com" && request.auth.token.email_verified == true; }
+    function bizDoc(b)     { return get(/databases/$(database)/documents/businesses/$(b)); }
+    function bizOwner(b)   { return signedIn() && b is string && bizDoc(b).data.ownerUid == request.auth.uid; }
+    function changedKeys() { return request.resource.data.diff(resource.data).affectedKeys(); }
+    function changed(keys) { return changedKeys().hasOnly(keys); }
+    function validCode(c)  { return c.matches('EG-[A-Z0-9]{6}') || c.matches('EG-[A-Z0-9]{8}'); }
+    function txt(v, max)   { return v is string && v.size() <= max; }
 
     // ---- Businesses (public can read ACTIVE shops only) ----
     match /businesses/{b} {
       allow read:   if resource.data.status == "active" || isAdmin() || (signedIn() && resource.data.ownerUid == request.auth.uid);
-      allow create: if signedIn() && request.resource.data.ownerUid == request.auth.uid && request.resource.data.status == "pending";
+
+      // New shops: pending, free trial of at most ~90 days (2 days of slack for device clocks)
+      allow create: if signedIn()
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.status == "pending"
+        && request.resource.data.plan == "Free trial"
+        && request.resource.data.planExpiry is timestamp
+        && request.resource.data.planExpiry <= request.time + duration.value(92, 'd')
+        && !('suspendReason' in request.resource.data);
+
       allow update: if isAdmin()
+        // owner edits store details, but can never touch plan, expiry or status
         || (signedIn() && resource.data.ownerUid == request.auth.uid
-            && request.resource.data.ownerUid == resource.data.ownerUid
-            && request.resource.data.status == resource.data.status               // owner cannot self-approve / un-suspend
-            && !changed(['plan','planExpiry','trialEnds','status','ownerUid']))
-        // client-side auto-suspend when the plan has expired
+            && !changedKeys().hasAny(['plan','planExpiry','trialEnds','status','suspendReason','ownerUid','createdAt']))
+        // client-side auto-suspend, only once the plan has really expired
         || (signedIn() && resource.data.ownerUid == request.auth.uid
             && resource.data.status == "active"
+            && resource.data.planExpiry < request.time
             && request.resource.data.status == "suspended"
             && request.resource.data.suspendReason == "expired"
             && changed(['status','suspendReason']));
       allow delete: if isAdmin();
 
       match /products/{p} {
-        allow read:  if get(/databases/$(database)/documents/businesses/$(b)).data.status == "active" || bizOwner(b) || isAdmin();
+        allow read:  if bizDoc(b).data.status == "active" || bizOwner(b) || isAdmin();
         allow write: if bizOwner(b) || isAdmin();
       }
     }
 
     // ---- Owner emails: never public ----
     match /bizPrivate/{b} {
-      allow create: if signedIn() && request.resource.data.ownerUid == request.auth.uid;
-      allow read, update: if isAdmin() || (signedIn() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isAdmin() || (bizOwner(b) && request.resource.data.ownerUid == request.auth.uid);
+      allow read:   if isAdmin() || (signedIn() && resource.data.ownerUid == request.auth.uid);
+      allow update: if isAdmin();
     }
 
     // ---- Orders: doc id == tracking code; no public listing ----
     match /orders/{code} {
       allow get:    if true;                                   // customer needs the unguessable code
-      allow list:   if isAdmin() || (signedIn() && bizOwner(resource.data.bizId));
+      allow list:   if isAdmin() || bizOwner(resource.data.bizId);
+
       allow create: if validCode(code)
+        && request.resource.data.keys().hasOnly(['code','bizId','bizName','customer','items','subtotal','discount','total','status','paymentStatus','source','createdAt','history'])
+        && request.resource.data.code == code
+        && request.resource.data.bizId is string
         && request.resource.data.status == "new"
         && request.resource.data.paymentStatus == "unpaid"
+        && request.resource.data.source in ['web','whatsapp']
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.items is list
         && request.resource.data.items.size() > 0 && request.resource.data.items.size() <= 100
-        && request.resource.data.total is number && request.resource.data.total >= 0
-        && get(/databases/$(database)/documents/businesses/$(request.resource.data.bizId)).data.status == "active";
-      allow update: if isAdmin() || bizOwner(resource.data.bizId) || customerUpdate();
+        && request.resource.data.subtotal is number
+        && request.resource.data.total is number
+        && request.resource.data.total >= 0
+        && request.resource.data.total <= request.resource.data.subtotal
+        && request.resource.data.customer is map
+        && request.resource.data.customer.keys().hasOnly(['name','phone','address','note'])
+        && txt(request.resource.data.customer.name, 100)
+        && txt(request.resource.data.customer.phone, 30)
+        && txt(request.resource.data.customer.address, 300)
+        && txt(request.resource.data.customer.note, 500)
+        && bizDoc(request.resource.data.bizId).data.status == "active";
+
+      allow update: if ((isAdmin() || bizOwner(resource.data.bizId))
+                        && request.resource.data.bizId == resource.data.bizId
+                        && request.resource.data.code == resource.data.code)
+                    || customerUpdate();
       allow delete: if isAdmin();
 
       function customerUpdate() {
+        // 1) attach payment after the store accepts
         return (resource.data.status == "accepted" && resource.data.paymentStatus == "unpaid"
                 && request.resource.data.paymentStatus == "pending_transfer"
+                && request.resource.data.paymentMethod in ['transfer','card']
                 && changed(['paymentStatus','paymentMethod','transferSlip']))
+        // 2) ask for a refund on a paid order that hasn't been delivered yet
             || (resource.data.paymentStatus == "paid"
+                && resource.data.status in ['new','accepted','preparing','out_for_delivery']
                 && request.resource.data.status == "cancelled"
                 && request.resource.data.paymentStatus == "refund_requested"
-                && changed(['status','paymentStatus','history','cancelReason']))
-            || (resource.data.paymentStatus == "unpaid"
-                && request.resource.data.status == "cancelled"
-                && changed(['status','history','cancelReason']));
+                && changed(['status','paymentStatus','history']));
       }
     }
 
@@ -68,17 +102,40 @@ service cloud.firestore {
     match /catalog/{i} { allow read: if signedIn(); allow write: if isAdmin(); }
     match /config/{d}  { allow read: if signedIn(); allow write: if isAdmin(); }
 
-    // ---- Promotions ----
+    // ---- Promotions: businesses can only run promotions for their OWN store ----
     match /promotions/{p} {
       allow read:   if true;
-      allow create: if isAdmin() || (signedIn() && bizOwner(request.resource.data.bizId));
-      allow update, delete: if isAdmin() || (signedIn() && bizOwner(resource.data.bizId));
+      allow create: if isAdmin()
+        || (bizOwner(request.resource.data.bizId)
+            && request.resource.data.scope == "business"
+            && request.resource.data.ownerUid == request.auth.uid
+            && !('winnerCode' in request.resource.data));
+      allow update: if isAdmin()
+        || (bizOwner(resource.data.bizId)
+            && request.resource.data.scope == "business"
+            && request.resource.data.bizId == resource.data.bizId
+            && request.resource.data.ownerUid == resource.data.ownerUid
+            && !('winnerCode' in request.resource.data));
+      allow delete: if isAdmin() || bizOwner(resource.data.bizId);
+    }
+
+    // ---- Lucky draw winners' order codes: private to the store and admin ----
+    match /drawWinners/{p} {
+      allow read, write: if isAdmin()
+        || bizOwner(get(/databases/$(database)/documents/promotions/$(p)).data.bizId);
     }
 
     // ---- Subscription requests ----
     match /subscriptionRequests/{r} {
-      allow create: if signedIn() && bizOwner(request.resource.data.bizId) && request.resource.data.status == "pending";
-      allow read:   if isAdmin() || (signedIn() && bizOwner(resource.data.bizId));
+      allow create: if bizOwner(request.resource.data.bizId)
+        && request.resource.data.keys().hasOnly(['bizId','bizName','ownerUid','ownerEmail','planName','price','period','billing','discountPct','slip','status','createdAt'])
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.status == "pending"
+        && request.resource.data.period in ['mo','yr']
+        && request.resource.data.price is number
+        && request.resource.data.discountPct is number
+        && request.resource.data.createdAt == request.time;
+      allow read:   if isAdmin() || (signedIn() && resource.data.ownerUid == request.auth.uid);
       allow update, delete: if isAdmin();
     }
 
