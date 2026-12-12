@@ -177,6 +177,20 @@ td{padding:10px;border-bottom:1px solid var(--line);vertical-align:top}
 .ib-vis{color:var(--ink-soft)}.ib-vis:hover{background:var(--bg)}
 .ib-del{color:var(--red);background:var(--red-soft);border-color:var(--red-soft)}.ib-del:hover{border-color:var(--red)}
 .ptable td{vertical-align:middle}
+.plist{padding:4px 16px}
+.prow{display:flex;align-items:center;gap:12px;padding:11px 0;border-bottom:1px solid var(--line)}
+.prow:last-child{border-bottom:none}
+.pico{font-size:20px;width:36px;height:36px;border-radius:10px;background:var(--bg);display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.pbody{flex:1;min-width:0}
+.ptitle{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.ptitle strong{font-size:14.5px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pst2{flex-shrink:0}
+.pico-i{display:none}
+.pdet{font-size:12.5px;color:var(--ink-soft);margin-top:1px;line-height:1.4}
+.pst2{display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:600}
+.pst2 i{width:7px;height:7px;border-radius:50%;display:inline-block;background:currentColor}
+.pst2.on{color:var(--green)}.pst2.off{color:var(--ink-soft)}.pst2.end{color:var(--red)}.pst2.sch{color:#9a6a00}
+.ib-go{color:#fff;background:var(--teal);border-color:var(--teal)}.ib-go:hover{background:var(--teal-dark)}
 .ptable .m-only{display:none}
 .pm-item{display:flex;align-items:center;gap:8px;padding:7px 2px;border-bottom:1px solid var(--line)}
 .pm-item:last-child{border-bottom:none}
@@ -194,6 +208,10 @@ td{padding:10px;border-bottom:1px solid var(--line);vertical-align:top}
   .kpi .cur{display:block;font-size:10px;font-weight:700}.kpi .dec{display:none}
   .ptable th,.ptable td{padding:10px 5px}.ptable th:first-child,.ptable td:first-child{padding-left:0}.ptable th:last-child,.ptable td:last-child{padding-right:0}
   #prodTable{padding:6px 12px}
+  .plist{padding:2px 12px}.prow{gap:8px}.pico{display:none}.pico-i{display:inline}
+  .ptitle{flex-wrap:nowrap;gap:6px}.ptitle strong{font-size:14px}
+  .prow .iacts{gap:4px}.prow .ibtn{width:30px;height:30px}
+  .pdet{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
   .ptable .c-st{display:none}
   .ptable .m-only{display:inline-flex}
   .pmeta{display:flex;align-items:center;flex-wrap:wrap;gap:0 6px}
@@ -1138,6 +1156,10 @@ const ICO={
   edit:_svg('<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>'),
   hide:_svg('<path d="M17.9 17.9A10.4 10.4 0 0 1 12 20c-7 0-10-8-10-8a18.5 18.5 0 0 1 5.1-5.9"/><path d="M9.9 4.2A9.1 9.1 0 0 1 12 4c7 0 10 8 10 8a18.6 18.6 0 0 1-2.2 3.2"/><path d="M14.1 14.1a3 3 0 1 1-4.2-4.2"/><path d="m2 2 20 20"/>'),
   show:_svg('<path d="M2 12s3-8 10-8 10 8 10 8-3 8-10 8-10-8-10-8Z"/><circle cx="12" cy="12" r="3"/>'),
+  pause:_svg('<rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/>'),
+  play:_svg('<path d="M7 4v16l13-8Z"/>'),
+  dice:_svg('<rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1" fill="currentColor"/><circle cx="15.5" cy="15.5" r="1" fill="currentColor"/><circle cx="12" cy="12" r="1" fill="currentColor"/>'),
+  trophy:_svg('<path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0Z"/><path d="M17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3"/>'),
   del:_svg('<path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/>')
 };
 function bizProds(){
@@ -2271,35 +2293,38 @@ function promoManager(scope){
         ${scope==="business"?`<button class="btn btn-p btn-sm" onclick="promoForm(${ja(scope)},'item')">🏷️ Item offer</button>`:""}
         <button class="btn btn-p btn-sm" onclick="promoForm(${ja(scope)},'draw')">🎟️ Lucky draw</button>
       </div></div>
-    <div class="grid grid-2" id="promoList"><div class="empty">Loading…</div></div>`;
+    <div class="card plist" id="promoList"><div class="empty">Loading…</div></div>`;
   const q=scope==="portal"?db.collection("promotions").where("scope","==","portal"):db.collection("promotions").where("ownerUid","==",user.uid);
   const u=q.onSnapshot(snap=>{
     const list=snap.docs.map(d=>({id:d.id,...d.data()})).filter(p=>p.scope===scope).sort((a,b)=>(b.createdAt?.seconds||0)-(a.createdAt?.seconds||0));
     window._PRM=Object.fromEntries(list.map(p=>[p.id,p]));
     const box=$("promoList");if(!box)return;
-    box.innerHTML=list.length?list.map(promoCard).join(""):`<div class="empty" style="grid-column:1/-1"><div class="big">🎁</div>No promotions yet. Create a discount code, a sale or a lucky draw.</div>`;
+    box.innerHTML=list.length?list.map(promoCard).join(""):`<div class="empty"><div class="big">🎁</div>No promotions yet. Create a discount code, a sale or a lucky draw.</div>`;
   },()=>{const b=$("promoList");if(b)b.innerHTML=`<div class="empty">Could not load promotions.</div>`});
   unsub.push(u);
 }
 function promoCard(p){
   const t=todayStr();
-  const st=p.active===false?["Paused","b-suspended"]:promoEnded(p)?["Ended","b-cancelled"]:(p.start&&p.start>t)?["Scheduled","b-pending"]:["Live","b-active"];
+  const st=p.active===false?["Paused","off"]:promoEnded(p)?["Ended","end"]:(p.start&&p.start>t)?["Scheduled","sch"]:["Live","on"];
   const icon=p.type==="discount"?"🎁":p.type==="sale"?"🔥":p.type==="item"?"🏷️":"🎟️";
-  let detail="";
-  if(p.type==="item"){const its=p.items||[];detail=`${its.length} item${its.length===1?"":"s"} on offer<div class="muted" style="margin-top:3px">${its.slice(0,4).map(i=>`${esc(i.name)} — ${itemOfferText(i)}`).join("<br>")}${its.length>4?`<br>+${its.length-4} more`:""}</div>`}
+  let detail="",full="";
+  if(p.type==="item"){const its=p.items||[];full=its.map(i=>`${i.name} — ${itemOfferText(i).replace(/<[^>]*>/g,"")}`).join("\n");
+    detail=`${its.length} item${its.length===1?"":"s"}: ${its.slice(0,3).map(i=>`${esc(i.name)} <strong>${itemOfferText(i)}</strong>`).join(", ")}${its.length>3?` +${its.length-3} more`:""}`}
   else if(p.type==="discount")detail=`Code <strong style="font-family:monospace">${esc(p.code)}</strong> · ${p.kind==="percent"?p.value+"% off":mvr(p.value)+" off"}${p.minOrder?` · min ${mvr(p.minOrder)}`:""}`;
   else if(p.type==="sale")detail=`${p.percent}% off · ${p.productIds&&p.productIds.length?p.productIds.length+" selected product"+(p.productIds.length>1?"s":""):"all products"}`;
-  else detail=`Prize: <strong>${esc(p.prize||"")}</strong> · spend ${mvr(p.minOrder||0)}+ (paid orders)`;
-  return `<div class="card">
-    <div class="row spread"><strong>${icon} ${esc(p.title)}</strong><span class="badge ${st[1]}">${st[0]}</span></div>
-    <div style="margin:6px 0">${detail}</div>
-    <div class="muted">${fmtD(p.start)}${p.end?" – "+fmtD(p.end):" onwards"}</div>
-    ${p.winnerCode?`<div style="margin-top:6px;color:var(--green);font-weight:600">🏆 Winner: ${esc(p.winnerName||"")} (${esc(p.winnerCode)})</div>`:""}
-    <div class="row" style="margin-top:10px">
-      ${p.type==="draw"?(p.winnerCode?`<button class="btn btn-o btn-sm" onclick="viewWinner(${ja(p.id)})">🏆 Winner details</button>`:`<button class="btn btn-p btn-sm" onclick="runDraw(${ja(p.id)})">🎲 Run draw</button>`):""}
-      <button class="btn btn-o btn-sm" onclick="promoForm(${ja(p.scope)},${ja(p.type)},${ja(p.id)})">Edit</button>
-      <button class="btn btn-ghost btn-sm" onclick="togglePromo(${ja(p.id)})">${p.active===false?"Resume":"Pause"}</button>
-      <button class="btn btn-danger btn-sm" onclick="delPromo(${ja(p.id)})">Delete</button>
+  else detail=`Prize: <strong>${esc(p.prize||"")}</strong> · spend ${mvr(p.minOrder||0)}+`;
+  const dates=`${fmtD(p.start)}${p.end?" – "+fmtD(p.end):" onwards"}`;
+  return `<div class="prow">
+    <div class="pico">${icon}</div>
+    <div class="pbody">
+      <div class="ptitle"><strong><span class="pico-i">${icon} </span>${esc(p.title)}</strong><span class="pst2 ${st[1]}"><i></i>${st[0]}</span></div>
+      <div class="pdet" title="${esc(full)}">${detail} <span class="pdates">· ${dates}</span>${p.winnerCode?` <span style="color:var(--green);font-weight:600">· 🏆 ${esc(p.winnerName||"")} (${esc(p.winnerCode)})</span>`:""}</div>
+    </div>
+    <div class="iacts">
+      ${p.type==="draw"?(p.winnerCode?`<button class="ibtn ib-edit" title="Winner details" aria-label="Winner details" onclick="viewWinner(${ja(p.id)})">${ICO.trophy}</button>`:`<button class="ibtn ib-go" title="Run draw" aria-label="Run draw" onclick="runDraw(${ja(p.id)})">${ICO.dice}</button>`):""}
+      <button class="ibtn ib-edit" title="Edit" aria-label="Edit" onclick="promoForm(${ja(p.scope)},${ja(p.type)},${ja(p.id)})">${ICO.edit}</button>
+      <button class="ibtn ib-vis" title="${p.active===false?"Resume":"Pause"}" aria-label="${p.active===false?"Resume":"Pause"}" onclick="togglePromo(${ja(p.id)})">${p.active===false?ICO.play:ICO.pause}</button>
+      <button class="ibtn ib-del" title="Delete" aria-label="Delete" onclick="delPromo(${ja(p.id)})">${ICO.del}</button>
     </div></div>`;
 }
 window.filterPmItems=v=>{const q=(v||"").toLowerCase();document.querySelectorAll("#pmItemBox .pm-item").forEach(r=>r.style.display=!q||r.dataset.name.includes(q)?"":"none")};
