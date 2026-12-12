@@ -195,7 +195,13 @@ td{padding:10px;border-bottom:1px solid var(--line);vertical-align:top}
   .ptable th,.ptable td{padding:10px 5px}.ptable th:first-child,.ptable td:first-child{padding-left:0}.ptable th:last-child,.ptable td:last-child{padding-right:0}
   #prodTable{padding:6px 12px}
   .ptable .c-st{display:none}
-  .ptable .m-only{display:inline-block;font-size:10.5px;padding:2px 8px;margin-top:4px}
+  .ptable .m-only{display:inline-flex}
+  .pmeta{display:flex;align-items:center;flex-wrap:wrap;gap:0 6px}
+  .pst{align-items:center;gap:4px;font-size:12px;font-weight:600}
+  .pmeta span+.pst:before{content:"·";color:var(--ink-soft);font-weight:400;margin-right:2px}
+  .pst i{width:7px;height:7px;border-radius:50%;display:inline-block}
+  .pst.on{color:var(--green)}.pst.on i{background:var(--green)}
+  .pst.off{color:var(--red)}.pst.off i{background:var(--red)}
   .ptable .price{white-space:nowrap}
   .ptable .price{font-size:13.5px}
   .ibtn{width:32px;height:32px}.iacts{gap:5px}
@@ -1152,7 +1158,7 @@ function bizProds(){
       ${prods.map(p=>`<tr>
         <td><div class="row" style="gap:8px">
           ${(p.imageUrl||p.imageData)?`<img src="${safeSrc(p.imageUrl||p.imageData)}" style="width:40px;height:40px;border-radius:8px;object-fit:cover">`:``}
-          <div><strong>${esc(p.name)}</strong><div class="muted">${esc(p.desc||"")}</div><span class="badge m-only ${p.available?"b-active":"b-suspended"}">${p.available?"Available":"Hidden"}</span>${!p.price?`<div class="price-warn">⚠️ Set price to activate</div>`:""}</div></div></td>
+          <div><strong>${esc(p.name)}</strong><div class="muted pmeta">${p.desc?`<span>${esc(p.desc)}</span>`:""}<span class="m-only pst ${p.available?"on":"off"}"><i></i>${p.available?"Available":"Hidden"}</span></div>${!p.price?`<div class="price-warn">⚠️ Set price to activate</div>`:""}</div></div></td>
         <td class="price">${mvr(p.price)}</td>
         <td class="c-st"><span class="badge ${p.available?"b-active":"b-suspended"}">${p.available?"Available":"Hidden"}</span></td>
         <td><div class="iacts">
