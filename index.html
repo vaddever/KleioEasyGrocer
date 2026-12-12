@@ -295,7 +295,7 @@ const FLOW=["new","accepted","preparing","out_for_delivery","delivered"];
 const SL={new:"New",accepted:"Accepted",preparing:"Preparing",out_for_delivery:"Out for delivery",delivered:"Delivered",cancelled:"Cancelled"};
 const PL={unpaid:"Unpaid",pending_transfer:"Payment submitted",paid:"Paid",refund_requested:"Refund requested",refunded:"Refunded"};
 
-let user=null,myBiz=null,isAdmin=false,notifUnsub=null;
+let user=null,myBiz=null,isAdmin=false,notifUnsub=null,isBanned=false;
 let unsub=[];
 
 /* ── helpers ── */
@@ -403,7 +403,7 @@ function authErr(e){
 let authReady=false,bizDocUnsub=null,adminWatch=null;
 try{if(localStorage.getItem("eb_mode")==="biz")document.body.classList.add("biz-pre")}catch(e){}
 auth.onAuthStateChanged(async u=>{
-  user=u;isAdmin=!!u&&ADMIN_EMAILS.includes(u.email);
+  user=u;isAdmin=!!u&&ADMIN_EMAILS.includes(u.email);isBanned=false;
   $("adminLink").classList.toggle("hidden",!isAdmin);
   myBiz=null;
   if(notifUnsub){notifUnsub();notifUnsub=null}
@@ -413,6 +413,7 @@ auth.onAuthStateChanged(async u=>{
     if(u&&!isAdmin){
       const s=await db.collection("businesses").where("ownerUid","==",u.uid).limit(1).get();
       if(!s.empty)myBiz={id:s.docs[0].id,...s.docs[0].data()};
+      else{try{isBanned=(await db.collection("bannedOwners").doc(u.uid).get()).exists}catch(e){isBanned=false}}
     }
   }catch(e){console.error("Could not load business",e)}
   authReady=true;
@@ -521,7 +522,7 @@ async function vHome(){
   let activeCat="All";
   $("catSel").onchange=e=>{activeCat=e.target.value;render()};
   let stores=[];
-  try{const s=await db.collection("businesses").where("status","==","active").get();const all=s.docs.map(d=>({id:d.id,...d.data()}));all.filter(isExpired).forEach(x=>autoSuspend(x.id));stores=all.filter(x=>!isExpired(x))}
+  try{const s=await db.collection("businesses").where("status","==","active").get();const all=s.docs.map(d=>({id:d.id,...d.data()}));all.filter(isExpired).forEach(x=>autoSuspend(x.id));stores=all.filter(x=>!isExpired(x)&&!x.hidden)}
   catch{$("storeGrid").innerHTML=`<div class="empty">Could not load stores.</div>`;return}
   function isOpen(biz){
     if(!biz.openTime||!biz.closeTime)return null;
@@ -789,9 +790,10 @@ function trackLive(code){
   unsub.push(u);
 }
 async function loadPay(oid,o){
-  const bd=await db.collection("businesses").doc(o.bizId).get();
-  const biz=bd.data()||{};
   const pz=$("payZone");if(!pz)return;
+  let biz=null;
+  try{const bd=await db.collection("businesses").doc(o.bizId).get();biz=bd.exists?bd.data():null}catch(e){biz=null}
+  if(!biz||biz.status!=="active"){pz.innerHTML=`<p class="muted">This store is no longer taking payments on Eazy Grocer. Please don't transfer any money — contact support on 7877880 if you need help.</p>`;return}
   const hasBankDetails=biz.acceptsTransfer!==false&&(biz.bankName||biz.accountNumber);
   pz.innerHTML=`
     ${hasBankDetails?`<div style="background:var(--teal-soft);border:2px solid var(--teal);border-radius:12px;padding:14px;margin-bottom:12px">
@@ -847,6 +849,7 @@ window.reqRefund=async oid=>{
    ========================================================= */
 function vBiz(){
   if(!user||isAdmin)return bizAuth();
+  if(!myBiz&&isBanned){app.innerHTML=`<div class="empty" style="max-width:520px;margin:40px auto"><div class="big">🚫</div><h2>Store not available</h2><p class="muted" style="margin:8px 0 16px">This account can't register a store on Eazy Grocer. If you think this is a mistake, please contact support on 7877880.</p><button class="btn btn-ghost" onclick="auth.signOut()">Sign out</button></div>`;return}
   if(!myBiz)return bizReg();
   if(myBiz.status==="pending"){app.innerHTML=`<div class="empty" style="max-width:520px;margin:40px auto"><div class="big">⏳</div><h2>${esc(myBiz.name)} awaiting approval</h2><p class="muted" style="margin:8px 0 16px">The admin will review and approve your store. Your free trial is already running.</p><button class="btn btn-ghost" onclick="auth.signOut()">Sign out</button></div>`;return}
   if(myBiz.status==="suspended"&&!bizLocked(myBiz)){app.innerHTML=`<div class="empty" style="max-width:520px;margin:40px auto"><div class="big">🚫</div><h2>Account suspended</h2><p class="muted" style="margin:8px 0 16px">Contact the portal admin to reactivate.</p><button class="btn btn-ghost" onclick="auth.signOut()">Sign out</button></div>`;return}
@@ -920,6 +923,7 @@ function renderBizHead(){
       <div class="muted">Plan: <strong>${esc(myBiz.plan||"none")}</strong>${exp?` · ${gone?"expired":"expires"} ${exp.toLocaleDateString("en-GB")}${gone?"":` (${dl} day${dl===1?"":"s"} left)`}`:""}</div></div>
     <div class="row">
       <button class="notif-btn" id="notifBtn" onclick="enableNotifs()">🔔 Enable notifications</button>
+      ${myBiz.hidden&&myBiz.status==="active"&&!gone?`<span class="badge b-pending" title="Not listed on the main page — change in Settings" style="cursor:pointer" onclick="goBiz('settings')">Hidden from main page</span>`:""}
       <span class="badge ${gone||myBiz.status==="suspended"?"b-suspended":"b-active"}">${gone||myBiz.status==="suspended"?"Suspended":"Active"}</span>
     </div></div>`;
   const nb=$("notifBtn");
@@ -938,7 +942,13 @@ function watchBizDoc(){
   if(bizDocUnsub)bizDocUnsub();
   let first=true;
   bizDocUnsub=db.collection("businesses").doc(myBiz.id).onSnapshot(doc=>{
-    if(!doc.exists)return;
+    if(!doc.exists){
+      if(first)return;
+      if(notifUnsub){notifUnsub();notifUnsub=null}
+      if(bizDocUnsub){bizDocUnsub();bizDocUnsub=null}
+      myBiz=null;db.collection("bannedOwners").doc(user.uid).get().then(d=>{isBanned=d.exists}).catch(()=>{}).finally(()=>route());
+      return;
+    }
     const prev=myBiz;
     myBiz={id:doc.id,...doc.data()};
     if(first){first=false;return}
@@ -1446,6 +1456,10 @@ async function bizSettings(){
   const doc=await db.collection("businesses").doc(myBiz.id).get(),d=doc.data()||{};
   window._SLD=d.logoImg||"";
   $("bizBody").innerHTML=`<div class="card" style="max-width:560px">
+    <h3>Store visibility</h3>
+    <label class="row" style="display:flex;margin-top:8px;font-size:14px;color:var(--ink)"><input type="checkbox" id="sShow" style="width:auto" ${d.hidden?"":"checked"}> Show my store on the Eazy Grocer main page</label>
+    <p class="muted" style="margin-top:4px">When unticked, your store won't be listed on the main page. Customers with your shared store link can still order.</p>
+    <hr style="border:none;border-top:1px solid var(--line);margin:18px 0">
     <h3>Store info</h3>
     <label>Store logo / banner image</label>
     <input type="file" id="sLogoFile" accept="image/*" onchange="prevLogo(this)">
@@ -1474,11 +1488,11 @@ async function bizSettings(){
       island:$("sIsland").value.trim(),phone:$("sPhone").value.trim(),whatsappNumber:$("sWA").value.replace(/\D/g,""),tagline:$("sTag").value.trim(),
       openTime:$("sOpen").value,closeTime:$("sClose").value,logoImg:window._SLD,
       acceptsCard:$("sCard").checked,cardLink:$("sCardLink")?.value.trim()||"",
-      acceptsTransfer:$("sTransfer").checked,
+      acceptsTransfer:$("sTransfer").checked,hidden:!$("sShow").checked,
       bankName:$("sBankName").value.trim(),accountNumber:$("sBankAcc").value.trim(),accountName:$("sBankAccName").value.trim()
     });
     // update local cache
-    myBiz={...myBiz,openTime:$("sOpen").value,closeTime:$("sClose").value};
+    myBiz={...myBiz,openTime:$("sOpen").value,closeTime:$("sClose").value,hidden:!$("sShow").checked};renderBizHead();
     toast("Settings saved!");
   };
 }
@@ -1579,12 +1593,14 @@ window.adminTab=t=>{
   ({biz:adminBiz,subs:adminSubs,promos:adminPromos,catalog:adminCatalog,report:adminReport,plans:adminPlans})[t]?.();
 };
 function adminBiz(){
-  $("adminBody").innerHTML=`<div class="row spread" style="margin-bottom:12px"><span class="muted">Businesses and their subscriptions</span><button class="btn btn-o btn-sm" onclick="secureOwnerEmails()">🔒 Hide owner emails from public records</button></div><div class="card" id="bizTable"><div class="empty">Loading…</div></div>`;
+  $("adminBody").innerHTML=`<div class="row spread" style="margin-bottom:12px"><span class="muted">Businesses and their subscriptions</span><button class="btn btn-o btn-sm" onclick="secureOwnerEmails()">🔒 Hide owner emails from public records</button></div><div class="card" id="bizTable"><div class="empty">Loading…</div></div><div id="removedBox" style="margin-top:18px"></div>`;
+  loadRemoved();
   const u=db.collection("businesses").orderBy("createdAt","desc").onSnapshot(async snap=>{
     let pd=null;try{pd=await db.collection("config").doc("plans").get()}catch(e){}
     window._AP=pd&&pd.exists&&pd.data().list&&pd.data().list.length?pd.data().list:DEFAULT_PLANS;
     try{const pv=await db.collection("bizPrivate").get();window._PRIV=Object.fromEntries(pv.docs.map(d=>[d.id,d.data()]))}catch(e){window._PRIV={}}
     const bizs=snap.docs.map(d=>({id:d.id,...d.data()}));
+    window._ABIZ=Object.fromEntries(bizs.map(b=>[b.id,b]));
     const lapsed=bizs.filter(b=>b.status==="active"&&isExpired(b));
     lapsed.forEach(b=>autoSuspend(b.id));
     if(lapsed.length)toast(`⛔ Suspending ${lapsed.length} account${lapsed.length>1?"s":""} with an expired plan`,4000);
@@ -1592,17 +1608,78 @@ function adminBiz(){
       ${bizs.map(b=>{const exp=b.planExpiry?new Date(b.planExpiry.toDate?b.planExpiry.toDate():b.planExpiry):null,expired=exp&&exp<new Date();
         return`<tr><td><strong>${esc(b.name)}</strong><div class="muted">${esc(b.category||"")} · ${esc(b.island||"")}</div></td>
         <td class="muted">${esc(b.ownerEmail||(window._PRIV&&window._PRIV[b.id]&&window._PRIV[b.id].ownerEmail)||"")}<br>${esc(b.phone||"")}</td>
-        <td><span class="badge b-${esc(b.status)}">${esc(b.status)}</span>${b.suspendReason==="expired"?`<div class="muted">plan expired</div>`:""}</td>
+        <td><span class="badge b-${esc(b.status)}">${esc(b.status)}</span>${b.suspendReason==="expired"?`<div class="muted">plan expired</div>`:""}${b.hidden?`<div class="muted">hidden from main page</div>`:""}</td>
         <td>${esc(b.plan||"none")}${exp?`<div class="muted" ${expired?'style="color:var(--red)"':''}>${expired?"expired":"until"} ${exp.toLocaleDateString("en-GB")}</div>`:""}</td>
         <td><div class="row">
           ${b.status==="pending"?`<button class="btn btn-p btn-sm" onclick="setBizSt(${ja(b.id)},'active')">Approve</button>`:""}
           ${b.status==="active"?`<button class="btn btn-danger btn-sm" onclick="setBizSt(${ja(b.id)},'suspended')">Suspend</button>`:""}
           ${b.status==="suspended"?(isExpired(b)?`<button class="btn btn-p btn-sm" onclick="assignPlan(${ja(b.id)},${ja(b.name)})">Renew plan</button>`:`<button class="btn btn-p btn-sm" onclick="setBizSt(${ja(b.id)},'active')">Reactivate</button>`):""}
           <button class="btn btn-o btn-sm" onclick="assignPlan(${ja(b.id)},${ja(b.name)})">Set plan</button>
+          <button class="btn btn-danger btn-sm" onclick="removeBiz(${ja(b.id)})">🗑 Remove</button>
         </div></td></tr>`
       }).join("")}</table>`:`<div class="empty">No businesses yet.</div>`;
   });unsub.push(u);
 }
+async function loadRemoved(){
+  const box=$("removedBox");if(!box)return;
+  try{
+    const snap=await db.collection("removedStores").get();
+    const list=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.at?.seconds||0)-(a.at?.seconds||0));
+    window._RMV=Object.fromEntries(list.map(r=>[r.id,r]));
+    if(!list.length){box.innerHTML="";return}
+    box.innerHTML=`<details class="card"><summary style="cursor:pointer;font-weight:700">Removed stores (${list.length})</summary>
+      <table style="margin-top:10px"><tr><th>Store</th><th>Owner</th><th>Reason</th><th>Removed</th><th></th></tr>
+      ${list.map(r=>`<tr><td><strong>${esc(r.name)}</strong><div class="muted">${esc(r.island||"")}</div></td>
+        <td class="muted">${esc(r.email||"")}<br>${esc(r.phone||"")}</td>
+        <td class="muted">${esc(r.reason||"—")}</td>
+        <td class="muted">${fmtDate(r.at)}</td>
+        <td>${r.banned&&r.ownerUid?`<button class="btn btn-o btn-sm" onclick="unbanOwner(${ja(r.id)})">Unblock owner</button>`:`<span class="muted">not blocked</span>`}</td></tr>`).join("")}</table></details>`;
+  }catch(e){box.innerHTML=""}
+}
+window.unbanOwner=async id=>{
+  const r=(window._RMV||{})[id];if(!r)return;
+  if(!confirm(`Allow ${r.email||"this owner"} to register a store again? They will still need your approval.`))return;
+  try{
+    await db.collection("bannedOwners").doc(r.ownerUid).delete();
+    await db.collection("removedStores").doc(id).update({banned:false});
+    toast("Owner unblocked");loadRemoved();
+  }catch(e){toast("Could not unblock — please try again")}
+};
+window.removeBiz=id=>{
+  const b=(window._ABIZ||{})[id];if(!b)return;
+  openModal(`<h2>Remove store</h2>
+    <p style="margin:6px 0 2px"><strong>${esc(b.name)}</strong></p>
+    <p class="muted">The store, its products and promotions are deleted permanently. Past orders are kept for your records, and customers can still track them.</p>
+    <label>Reason (kept in your records)</label>
+    <textarea id="rmReason" rows="2" placeholder="e.g. Fake store · Fraud reports from customers"></textarea>
+    <label class="row" style="display:flex;margin-top:12px;font-size:14px;color:var(--ink)"><input type="checkbox" id="rmBan" style="width:auto" checked> Block this owner from registering a new store</label>
+    <label>Type <strong>REMOVE</strong> to confirm</label><input id="rmConfirm" autocomplete="off">
+    <div class="row" style="margin-top:14px"><button class="btn btn-danger" style="flex:1" id="rmBtn">Remove store permanently</button><button class="btn btn-ghost" onclick="closeModal()">Cancel</button></div>`);
+  $("rmBtn").onclick=async()=>{
+    if($("rmConfirm").value.trim().toUpperCase()!=="REMOVE"){toast("Type REMOVE to confirm");return}
+    const reason=$("rmReason").value.trim(),ban=$("rmBan").checked,btn=$("rmBtn");
+    btn.disabled=true;btn.textContent="Removing…";
+    try{
+      const bref=db.collection("businesses").doc(id);
+      // products
+      const ps=await bref.collection("products").get();
+      for(let i=0;i<ps.docs.length;i+=400){const bt=db.batch();ps.docs.slice(i,i+400).forEach(d=>bt.delete(d.ref));await bt.commit()}
+      // promotions (+ private lucky-draw winners)
+      const pr=await db.collection("promotions").where("bizId","==",id).get();
+      for(const d of pr.docs){await db.collection("drawWinners").doc(d.id).delete().catch(()=>{});await d.ref.delete()}
+      // pending subscription requests
+      const sr=await db.collection("subscriptionRequests").where("bizId","==",id).where("status","==","pending").get();
+      for(const d of sr.docs)await d.ref.update({status:"rejected",rejectReason:"Store removed",reviewedAt:FV.serverTimestamp(),reviewedBy:user.email});
+      // block owner + record
+      const email=b.ownerEmail||(window._PRIV&&window._PRIV[id]&&window._PRIV[id].ownerEmail)||"";
+      if(ban&&b.ownerUid)await db.collection("bannedOwners").doc(b.ownerUid).set({bizId:id,bizName:b.name||"",email,reason,removedBy:user.email,at:FV.serverTimestamp()});
+      await db.collection("removedStores").doc(id).set({name:b.name||"",ownerUid:b.ownerUid||"",email,phone:b.phone||"",island:b.island||"",reason,banned:ban,removedBy:user.email,at:FV.serverTimestamp()});
+      await db.collection("bizPrivate").doc(id).delete().catch(()=>{});
+      await bref.delete();
+      closeModal();toast("🗑 "+(b.name||"Store")+" removed"+(ban?" and owner blocked":""));loadRemoved();
+    }catch(e){console.error(e);toast("Could not finish removing the store — please try again");btn.disabled=false;btn.textContent="Remove store permanently"}
+  };
+};
 window.setBizSt=async(id,s)=>{await db.collection("businesses").doc(id).update({status:s,suspendReason:FV.delete()});toast("Business "+s)};
 window.assignPlan=(id,name)=>{
   const plans=window._AP||[];

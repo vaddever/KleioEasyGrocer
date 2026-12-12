@@ -22,7 +22,8 @@ service cloud.firestore {
         && request.resource.data.plan == "Free trial"
         && request.resource.data.planExpiry is timestamp
         && request.resource.data.planExpiry <= request.time + duration.value(92, 'd')
-        && !('suspendReason' in request.resource.data);
+        && !('suspendReason' in request.resource.data)
+        && !exists(/databases/$(database)/documents/bannedOwners/$(request.auth.uid));
 
       allow update: if isAdmin()
         // owner edits store details, but can never touch plan, expiry or status
@@ -47,7 +48,18 @@ service cloud.firestore {
     match /bizPrivate/{b} {
       allow create: if isAdmin() || (bizOwner(b) && request.resource.data.ownerUid == request.auth.uid);
       allow read:   if isAdmin() || (signedIn() && resource.data.ownerUid == request.auth.uid);
-      allow update: if isAdmin();
+      allow update, delete: if isAdmin();
+    }
+
+    // ---- Owners blocked by the admin (fake / fraud stores) ----
+    match /bannedOwners/{uid} {
+      allow read:  if isAdmin() || (signedIn() && request.auth.uid == uid);
+      allow write: if isAdmin();
+    }
+
+    // ---- Record of removed stores: admin only ----
+    match /removedStores/{b} {
+      allow read, write: if isAdmin();
     }
 
     // ---- Orders: doc id == tracking code; no public listing ----
