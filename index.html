@@ -190,6 +190,7 @@ td{padding:10px;border-bottom:1px solid var(--line);vertical-align:top}
 .pst2{display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:600}
 .pst2 i{width:7px;height:7px;border-radius:50%;display:inline-block;background:currentColor}
 .pst2.on{color:var(--green)}.pst2.off{color:var(--ink-soft)}.pst2.end{color:var(--red)}.pst2.sch{color:#9a6a00}
+.demo-acts .btn{line-height:1.2}
 .ib-go{color:#fff;background:var(--teal);border-color:var(--teal)}.ib-go:hover{background:var(--teal-dark)}
 .ptable .m-only{display:none}
 .pm-item{display:flex;align-items:center;gap:8px;padding:7px 2px;border-bottom:1px solid var(--line)}
@@ -211,6 +212,8 @@ td{padding:10px;border-bottom:1px solid var(--line);vertical-align:top}
   .plist{padding:2px 12px}.prow{gap:8px}.pico{display:none}.pico-i{display:inline}
   .ptitle{flex-wrap:nowrap;gap:6px}.ptitle strong{font-size:14px}
   .prow .iacts{gap:4px}.prow .ibtn{width:30px;height:30px}
+  .prow.demo{flex-wrap:wrap;row-gap:8px}.prow.demo .pbody{flex:1 1 100%}.prow.demo .pico-i{display:inline}
+  .demo-acts{width:100%;justify-content:flex-start!important;gap:5px!important}.demo-acts .btn-sm{padding:6px 10px;font-size:12.5px}
   .pdet{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
   .ptable .c-st{display:none}
   .ptable .m-only{display:inline-flex}
@@ -340,6 +343,19 @@ function compressImg(file,mw=500,mh=500,q=0.75){
   });
 }
 
+/* ── store notices (Opening soon / Closed / info) and test mode ── */
+const NOTICE={
+  opening_soon:{icon:"🔜",label:"Opening soon",block:true},
+  closed:{icon:"⛔",label:"Temporarily closed",block:true},
+  info:{icon:"📢",label:"Notice",block:false}
+};
+function noticeOf(b){const n=b&&b.notice;return n&&NOTICE[n.type]?{...NOTICE[n.type],type:n.type,text:String(n.text||"")}:null}
+function ordersBlocked(b){const n=noticeOf(b);return !!(n&&n.block)}
+function testMode(){return isAdmin||lsGet("eb_test",false)===true}
+function noticeBanner(b){
+  const n=noticeOf(b);if(!n)return "";
+  return `<div class="banner ${n.block?"banner-red":"banner-amber"}">${n.icon} <div><strong>${n.label}</strong>${n.text?" — "+esc(n.text):""}${n.block?`<div class="muted">This store isn't taking orders right now.</div>`:""}</div></div>`;
+}
 /* ── subscription / promotion helpers ── */
 const TRIAL_DAYS=90,WARN_DAYS=10;
 const DEFAULT_PLANS=[
@@ -435,6 +451,11 @@ function route(){
     app.innerHTML=`<div class="empty"><div class="big">⏳</div>Loading…</div>`;
     return;
   }
+  if(h==="#/test"||h==="#/test-off"){
+    try{localStorage.setItem("eb_test",h==="#/test"?"true":"false")}catch(e){}
+    toast(h==="#/test"?"🧪 Test mode on — test stores are visible on this device":"Test mode off");
+    location.hash="#/";return;
+  }
   if(h==="#/"){mark("home");vHome()}
   else if(h.startsWith("#/store/")){mark("home");vStore(h.split("/")[2])}
   else if(h==="#/orders"){mark("orders");vMyOrders()}
@@ -513,6 +534,7 @@ function startNotifWatch(bizId){
    ========================================================= */
 async function vHome(){
   app.innerHTML=`
+    ${!isAdmin&&testMode()?`<div class="banner banner-amber" style="margin-top:4px">🧪 <div><strong>Test mode is on</strong> — you can see test stores on this device.</div><button class="btn btn-o btn-sm" onclick="location.hash='#/test-off'">Turn off</button></div>`:""}
     <div id="promoStrip" style="margin-top:4px"></div>
     <div class="row" style="margin:4px 0 18px;gap:8px">
       <label for="catSel" style="margin:0">Category</label>
@@ -522,7 +544,7 @@ async function vHome(){
   let activeCat="All";
   $("catSel").onchange=e=>{activeCat=e.target.value;render()};
   let stores=[];
-  try{const s=await db.collection("businesses").where("status","==","active").get();const all=s.docs.map(d=>({id:d.id,...d.data()}));all.filter(isExpired).forEach(x=>autoSuspend(x.id));stores=all.filter(x=>!isExpired(x)&&!x.hidden)}
+  try{const s=await db.collection("businesses").where("status","==","active").get();const all=s.docs.map(d=>({id:d.id,...d.data()}));all.filter(isExpired).forEach(x=>autoSuspend(x.id));stores=all.filter(x=>!isExpired(x)&&!x.hidden&&(!x.isDemo||testMode()))}
   catch{$("storeGrid").innerHTML=`<div class="empty">Could not load stores.</div>`;return}
   function isOpen(biz){
     if(!biz.openTime||!biz.closeTime)return null;
@@ -537,7 +559,7 @@ async function vHome(){
       return`<div class="card store mini" onclick="location.hash='#/store/'+${ja(s.id)}" title="${esc(s.tagline||s.island||"")}">
         ${s.logoImg?`<img class="store-logo" src="${safeSrc(s.logoImg)}" alt="">`:`<div class="avatar">${esc((s.name||"?")[0].toUpperCase())}</div>`}
         <div style="min-width:0;flex:1"><h3>${esc(s.name)}</h3>
-          <div class="smeta">${open!==null?(open?"🟢 Open":"🔴 Closed")+" · ":""}${esc(s.category||"Store")}</div></div></div>`
+          <div class="smeta">${s.isDemo?`<span class="badge b-pending" style="font-size:10px;padding:1px 6px">TEST</span> `:""}${noticeOf(s)?noticeOf(s).icon+" "+noticeOf(s).label+" · ":open!==null?(open?"🟢 Open":"🔴 Closed")+" · ":""}${esc(s.category||"Store")}</div></div></div>`
     }).join(""):`<div class="empty"><div class="big">🏝️</div>No stores here yet.</div>`;
   }
   render();
@@ -571,6 +593,8 @@ async function vStore(bizId){
         <button class="btn btn-p" onclick="showCart()">🛒 View cart</button>
       </div>
     </div>
+    ${biz.isDemo?`<div class="banner banner-amber">🧪 <div><strong>Test store.</strong> This is a dummy shop for testing — nothing here is real.</div></div>`:""}
+    ${noticeBanner(biz)}
     ${promoBannerHTML(promos)}
     <div class="card" id="prodList">
       ${prods.length?prods.map(p=>`
@@ -580,7 +604,7 @@ async function vStore(bizId){
           <div class="qty">
             <button onclick="chQty(${ja(biz.id)},${ja(p.id)},-1)">−</button>
             <span id="q_${esc(p.id)}">${cart[biz.id]?.items[p.id]?.qty||0}</span>
-            <button onclick="chQty(${ja(biz.id)},${ja(p.id)},1)">+</button>
+            <button ${ordersBlocked(biz)?"disabled style=\"opacity:.4\"":""} onclick="chQty(${ja(biz.id)},${ja(p.id)},1)">+</button>
           </div>
         </div>`).join(""):`<div class="empty">No products listed yet.</div>`}
     </div>`;
@@ -592,6 +616,7 @@ async function vStore(bizId){
 }
 window.chQty=(bid,pid,d)=>{
   const p=window._SP[pid],biz=window._SB;
+  if(d>0&&ordersBlocked(biz)){toast("This store isn't taking orders right now");return}
   if(!cart[bid])cart[bid]={bizName:biz.name,items:{}};
   const eff=p.salePrice??p.price;
   const it=cart[bid].items[pid]||{name:p.name,price:eff,qty:0};
@@ -644,6 +669,10 @@ window.checkout=(bizId,mode)=>{
   $("placeBtn").onclick=async()=>{
     const name=$("cName").value.trim(),phone=$("cPhone").value.trim(),addr=$("cAddr").value.trim();
     if(!name||!phone||!addr){toast("Name, phone and address are required");return}
+    try{
+      const bd=await db.collection("businesses").doc(bizId).get();
+      if(!bd.exists||bd.data().status!=="active"||ordersBlocked(bd.data())){toast("Sorry — this store isn't taking orders right now");return}
+    }catch(e){toast("Sorry — this store isn't taking orders right now");return}
     const btn=$("placeBtn");btn.disabled=true;
     const w=wa?window.open("about:blank","_blank"):null;
     const items=Object.entries(c.items).map(([pid,i])=>({productId:pid,name:i.name,price:i.price,qty:i.qty}));
@@ -923,6 +952,7 @@ function renderBizHead(){
       <div class="muted">Plan: <strong>${esc(myBiz.plan||"none")}</strong>${exp?` · ${gone?"expired":"expires"} ${exp.toLocaleDateString("en-GB")}${gone?"":` (${dl} day${dl===1?"":"s"} left)`}`:""}</div></div>
     <div class="row">
       <button class="notif-btn" id="notifBtn" onclick="enableNotifs()">🔔 Enable notifications</button>
+      ${noticeOf(myBiz)?`<span class="badge ${noticeOf(myBiz).block?"b-cancelled":"b-pending"}" style="cursor:pointer" title="Change in Settings" onclick="goBiz('settings')">${noticeOf(myBiz).icon} ${noticeOf(myBiz).label}</span>`:""}
       ${myBiz.hidden&&myBiz.status==="active"&&!gone?`<span class="badge b-pending" title="Not listed on the main page — change in Settings" style="cursor:pointer" onclick="goBiz('settings')">Hidden from main page</span>`:""}
       <span class="badge ${gone||myBiz.status==="suspended"?"b-suspended":"b-active"}">${gone||myBiz.status==="suspended"?"Suspended":"Active"}</span>
     </div></div>`;
@@ -1460,6 +1490,17 @@ async function bizSettings(){
     <label class="row" style="display:flex;margin-top:8px;font-size:14px;color:var(--ink)"><input type="checkbox" id="sShow" style="width:auto" ${d.hidden?"":"checked"}> Show my store on the Eazy Grocer main page</label>
     <p class="muted" style="margin-top:4px">When unticked, your store won't be listed on the main page. Customers with your shared store link can still order.</p>
     <hr style="border:none;border-top:1px solid var(--line);margin:18px 0">
+    <h3>Store notice</h3>
+    <p class="muted">Show customers a message on your store. "Opening soon" and "Temporarily closed" also stop new orders.</p>
+    <label>Notice</label>
+    <select id="sNotice" onchange="$('sNoticeTxtWrap').style.display=this.value?'':'none'">
+      <option value="" ${!noticeOf(d)?"selected":""}>No notice — open for orders</option>
+      <option value="info" ${d.notice?.type==="info"?"selected":""}>📢 Notice (still taking orders)</option>
+      <option value="opening_soon" ${d.notice?.type==="opening_soon"?"selected":""}>🔜 Opening soon (no orders)</option>
+      <option value="closed" ${d.notice?.type==="closed"?"selected":""}>⛔ Temporarily closed (no orders)</option>
+    </select>
+    <div id="sNoticeTxtWrap" style="${noticeOf(d)?"":"display:none"}"><label>Message (optional)</label><input id="sNoticeTxt" maxlength="120" value="${esc(d.notice?.text||"")}" placeholder="e.g. Closed for Eid — back on 5 April"></div>
+    <hr style="border:none;border-top:1px solid var(--line);margin:18px 0">
     <h3>Store info</h3>
     <label>Store logo / banner image</label>
     <input type="file" id="sLogoFile" accept="image/*" onchange="prevLogo(this)">
@@ -1489,10 +1530,11 @@ async function bizSettings(){
       openTime:$("sOpen").value,closeTime:$("sClose").value,logoImg:window._SLD,
       acceptsCard:$("sCard").checked,cardLink:$("sCardLink")?.value.trim()||"",
       acceptsTransfer:$("sTransfer").checked,hidden:!$("sShow").checked,
+      notice:$("sNotice").value?{type:$("sNotice").value,text:$("sNoticeTxt").value.trim().slice(0,120)}:FV.delete(),
       bankName:$("sBankName").value.trim(),accountNumber:$("sBankAcc").value.trim(),accountName:$("sBankAccName").value.trim()
     });
     // update local cache
-    myBiz={...myBiz,openTime:$("sOpen").value,closeTime:$("sClose").value,hidden:!$("sShow").checked};renderBizHead();
+    myBiz={...myBiz,openTime:$("sOpen").value,closeTime:$("sClose").value,hidden:!$("sShow").checked,notice:$("sNotice").value?{type:$("sNotice").value,text:$("sNoticeTxt").value.trim()}:null};renderBizHead();
     toast("Settings saved!");
   };
 }
@@ -1580,6 +1622,7 @@ function vAdmin(){
       <button class="tab" id="atCatalog" onclick="adminTab('catalog')">Product catalog</button>
       <button class="tab" id="atReport" onclick="adminTab('report')">All reports</button>
       <button class="tab" id="atPlans" onclick="adminTab('plans')">Plans & settings</button>
+      <button class="tab" id="atTest" onclick="adminTab('test')">🧪 Test stores</button>
     </div>
     <div id="adminBody"></div>`;
   adminTab("biz");
@@ -1587,10 +1630,11 @@ function vAdmin(){
 }
 window.sendVerify=async()=>{try{await user.sendEmailVerification();toast("Verification email sent — check your inbox")}catch(e){toast(authErr(e))}};
 window.adminTab=t=>{
-  ["Biz","Subs","Promos","Catalog","Report","Plans"].forEach(x=>{const el=$("at"+x);if(el)el.classList.remove("active")});
+  if(isAdmin)myBiz=null;
+  ["Biz","Subs","Promos","Catalog","Report","Plans","Test"].forEach(x=>{const el=$("at"+x);if(el)el.classList.remove("active")});
   const el=$("at"+t[0].toUpperCase()+t.slice(1));if(el)el.classList.add("active");
   clearUnsubs();
-  ({biz:adminBiz,subs:adminSubs,promos:adminPromos,catalog:adminCatalog,report:adminReport,plans:adminPlans})[t]?.();
+  ({biz:adminBiz,subs:adminSubs,promos:adminPromos,catalog:adminCatalog,report:adminReport,plans:adminPlans,test:adminTest})[t]?.();
 };
 function adminBiz(){
   $("adminBody").innerHTML=`<div class="row spread" style="margin-bottom:12px"><span class="muted">Businesses and their subscriptions</span><button class="btn btn-o btn-sm" onclick="secureOwnerEmails()">🔒 Hide owner emails from public records</button></div><div class="card" id="bizTable"><div class="empty">Loading…</div></div><div id="removedBox" style="margin-top:18px"></div>`;
@@ -1606,7 +1650,7 @@ function adminBiz(){
     if(lapsed.length)toast(`⛔ Suspending ${lapsed.length} account${lapsed.length>1?"s":""} with an expired plan`,4000);
     $("bizTable").innerHTML=bizs.length?`<table><tr><th>Business</th><th>Owner</th><th>Status</th><th>Plan</th><th>Actions</th></tr>
       ${bizs.map(b=>{const exp=b.planExpiry?new Date(b.planExpiry.toDate?b.planExpiry.toDate():b.planExpiry):null,expired=exp&&exp<new Date();
-        return`<tr><td><strong>${esc(b.name)}</strong><div class="muted">${esc(b.category||"")} · ${esc(b.island||"")}</div></td>
+        return`<tr><td><strong>${esc(b.name)}</strong>${b.isDemo?` <span class="badge b-pending">TEST</span>`:""}<div class="muted">${esc(b.category||"")} · ${esc(b.island||"")}</div></td>
         <td class="muted">${esc(b.ownerEmail||(window._PRIV&&window._PRIV[b.id]&&window._PRIV[b.id].ownerEmail)||"")}<br>${esc(b.phone||"")}</td>
         <td><span class="badge b-${esc(b.status)}">${esc(b.status)}</span>${b.suspendReason==="expired"?`<div class="muted">plan expired</div>`:""}${b.hidden?`<div class="muted">hidden from main page</div>`:""}</td>
         <td>${esc(b.plan||"none")}${exp?`<div class="muted" ${expired?'style="color:var(--red)"':''}>${expired?"expired":"until"} ${exp.toLocaleDateString("en-GB")}</div>`:""}</td>
@@ -1615,7 +1659,7 @@ function adminBiz(){
           ${b.status==="active"?`<button class="btn btn-danger btn-sm" onclick="setBizSt(${ja(b.id)},'suspended')">Suspend</button>`:""}
           ${b.status==="suspended"?(isExpired(b)?`<button class="btn btn-p btn-sm" onclick="assignPlan(${ja(b.id)},${ja(b.name)})">Renew plan</button>`:`<button class="btn btn-p btn-sm" onclick="setBizSt(${ja(b.id)},'active')">Reactivate</button>`):""}
           <button class="btn btn-o btn-sm" onclick="assignPlan(${ja(b.id)},${ja(b.name)})">Set plan</button>
-          <button class="btn btn-danger btn-sm" onclick="removeBiz(${ja(b.id)})">🗑 Remove</button>
+          <button class="btn btn-danger btn-sm" onclick="${b.isDemo?"deleteDemo":"removeBiz"}(${ja(b.id)})">🗑 ${b.isDemo?"Delete":"Remove"}</button>
         </div></td></tr>`
       }).join("")}</table>`:`<div class="empty">No businesses yet.</div>`;
   });unsub.push(u);
@@ -1939,6 +1983,108 @@ function shareStore(url,name){
     </div>
     <button class="btn btn-ghost" style="width:100%;margin-top:8px" onclick="navigator.clipboard&&navigator.clipboard.writeText(${ja(url)}).then(()=>toast('Link copied!'))">📋 Copy link</button>`);
 }
+
+/* =========================================================
+   ADMIN: TEST (DUMMY) STORES
+   ========================================================= */
+const DEMO_ISLANDS=["Malé","Hulhumalé","Addu City","Fuvahmulah","Kulhudhuffushi","Thinadhoo"];
+function adminTest(){
+  $("adminBody").innerHTML=`<div class="row spread" style="margin-bottom:14px">
+      <div><h3>🧪 Test stores</h3><div class="muted" style="max-width:560px">Dummy stores with sample products for trying the portal. They're hidden from customers — you see them on the main page while signed in as admin. To check on another phone, open <a href="#/test">${esc(location.origin+location.pathname)}#/test</a> on it.</div></div>
+      <div class="row"><button class="btn btn-p btn-sm" onclick="demoForm()">+ Create test store</button><button class="btn btn-danger btn-sm" onclick="deleteAllDemo()">🗑 Delete all</button></div></div>
+    <div class="card plist" id="demoList"><div class="empty">Loading…</div></div>`;
+  const u=db.collection("businesses").where("isDemo","==",true).onSnapshot(snap=>{
+    const list=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(a.createdAt?.seconds||0)-(b.createdAt?.seconds||0));
+    window._DEMO=Object.fromEntries(list.map(b=>[b.id,b]));
+    const box=$("demoList");if(!box)return;
+    box.innerHTML=list.length?list.map(b=>{const n=noticeOf(b);return`<div class="prow demo">
+      <div class="pico">🧪</div>
+      <div class="pbody"><div class="ptitle"><strong><span class="pico-i">🧪 </span>${esc(b.name)}</strong>${n?`<span class="pst2 ${n.block?"end":"sch"}"><i></i>${n.label}</span>`:`<span class="pst2 on"><i></i>Open</span>`}</div>
+        <div class="pdet">${esc(b.category||"")} · ${esc(b.island||"")}${n&&n.text?" · "+esc(n.text):""}</div></div>
+      <div class="row demo-acts" style="gap:6px;justify-content:flex-end">
+        <a class="btn btn-o btn-sm" href="#/store/${encodeURIComponent(b.id)}">View</a>
+        <button class="btn btn-o btn-sm" onclick="demoManage(${ja(b.id)},'orders')">Orders</button>
+        <button class="btn btn-o btn-sm" onclick="demoManage(${ja(b.id)},'prods')">Products</button>
+        <button class="btn btn-o btn-sm" onclick="demoManage(${ja(b.id)},'settings')">Notice & settings</button>
+        <button class="ibtn ib-del" title="Delete" aria-label="Delete" onclick="deleteDemo(${ja(b.id)})">${ICO.del}</button>
+      </div></div>`}).join(""):`<div class="empty"><div class="big">🧪</div>No test stores yet. Create one to try ordering, payments and promotions.</div>`;
+  },()=>{const b=$("demoList");if(b)b.innerHTML=`<div class="empty">Could not load test stores.</div>`});
+  unsub.push(u);
+}
+window.demoForm=()=>{
+  const n=Object.keys(window._DEMO||{}).length+1;
+  openModal(`<h2>Create test store</h2>
+    <label>Store name</label><input id="dmName" value="Test Store ${n}" maxlength="60">
+    <label>Category</label><select id="dmCat">${CATS.map(c=>`<option ${c==="Grocery"?"selected":""}>${esc(c)}</option>`).join("")}</select>
+    <label>Dummy products</label><select id="dmCount"><option value="10">10 items</option><option value="25" selected>25 items</option><option value="50">50 items</option><option value="${SEED_CATALOG.length}">All ${SEED_CATALOG.length} items</option></select>
+    <label>Store notice</label><select id="dmNotice">
+      <option value="">No notice — open for orders</option>
+      <option value="opening_soon">🔜 Opening soon</option>
+      <option value="closed">⛔ Temporarily closed</option>
+      <option value="info">📢 Notice (still taking orders)</option></select>
+    <label>Notice message (optional)</label><input id="dmNoticeTxt" maxlength="120" placeholder="e.g. Closed for maintenance">
+    <p class="muted" style="margin-top:10px">Uses test bank details (Test Bank · 0000000000) so you can try the payment and slip steps.</p>
+    <button class="btn btn-p" style="width:100%;margin-top:14px" id="dmSave">Create test store</button>`);
+  $("dmSave").onclick=async()=>{
+    const name=$("dmName").value.trim();if(!name){toast("Enter a store name");return}
+    const btn=$("dmSave");btn.disabled=true;btn.textContent="Creating…";
+    try{
+      const exp=new Date();exp.setFullYear(exp.getFullYear()+5);
+      const nt=$("dmNotice").value;
+      const data={name,category:$("dmCat").value,island:DEMO_ISLANDS[Math.floor(Math.random()*DEMO_ISLANDS.length)],phone:"7000000",
+        tagline:"Test store — not a real shop",ownerUid:user.uid,status:"active",plan:"Test",planExpiry:exp,isDemo:true,
+        openTime:"08:00",closeTime:"22:00",acceptsCard:false,acceptsTransfer:true,bankName:"Test Bank",accountNumber:"0000000000",accountName:"TEST STORE",
+        createdAt:FV.serverTimestamp()};
+      if(nt)data.notice={type:nt,text:$("dmNoticeTxt").value.trim().slice(0,120)};
+      const ref=await db.collection("businesses").add(data);
+      // dummy products — use catalog pictures when the catalog has them
+      let imgs={};
+      try{(await db.collection("catalog").get()).docs.forEach(d=>{const x=d.data();if(x.imageUrl)imgs[(x.name||"").toLowerCase()]=x.imageUrl})}catch(e){}
+      const pick=[...SEED_CATALOG].sort(()=>Math.random()-.5).slice(0,Number($("dmCount").value)||25);
+      const col=ref.collection("products");
+      for(let i=0;i<pick.length;i+=400){
+        const bt=db.batch();
+        pick.slice(i,i+400).forEach((it,j)=>bt.set(col.doc(),{name:it.name,desc:[it.brand,it.unit].filter(Boolean).join(" "),price:it.suggestedPrice||10,available:true,sortOrder:i+j+1,imageUrl:imgs[it.name.toLowerCase()]||"",imageData:"",catalogId:"",createdAt:FV.serverTimestamp()}));
+        await bt.commit();
+      }
+      closeModal();toast(`🧪 ${name} created with ${pick.length} products`);
+    }catch(e){console.error(e);toast("Could not create the test store — please try again");btn.disabled=false;btn.textContent="Create test store"}
+  };
+};
+async function wipeDemo(id){
+  const bref=db.collection("businesses").doc(id);
+  const ps=await bref.collection("products").get();
+  for(let i=0;i<ps.docs.length;i+=400){const bt=db.batch();ps.docs.slice(i,i+400).forEach(d=>bt.delete(d.ref));await bt.commit()}
+  const pr=await db.collection("promotions").where("bizId","==",id).get();
+  for(const d of pr.docs){await db.collection("drawWinners").doc(d.id).delete().catch(()=>{});await d.ref.delete()}
+  const os=await db.collection("orders").where("bizId","==",id).get();
+  for(let i=0;i<os.docs.length;i+=400){const bt=db.batch();os.docs.slice(i,i+400).forEach(d=>bt.delete(d.ref));await bt.commit()}
+  await bref.delete();
+}
+window.deleteDemo=async id=>{
+  const b=(window._DEMO||{})[id]||(window._ABIZ||{})[id];
+  if(!b||!b.isDemo){toast("Only test stores can be deleted here");return}
+  if(!confirm(`Delete test store "${b.name}" with its products and test orders?`))return;
+  try{await wipeDemo(id);toast("🗑 Test store deleted")}catch(e){console.error(e);toast("Could not delete — please try again")}
+};
+window.deleteAllDemo=async()=>{
+  const ids=Object.keys(window._DEMO||{});
+  if(!ids.length){toast("No test stores to delete");return}
+  if(!confirm(`Delete all ${ids.length} test store${ids.length>1?"s":""} with their products and test orders?`))return;
+  toast("Deleting test stores…",6000);
+  let ok=0;for(const id of ids){try{await wipeDemo(id);ok++}catch(e){console.error(e)}}
+  toast(`🗑 Deleted ${ok} test store${ok===1?"":"s"}`);
+};
+window.demoManage=(id,tab)=>{
+  const b=(window._DEMO||{})[id];if(!b)return;
+  clearUnsubs();
+  myBiz={...b};
+  $("adminBody").innerHTML=`<div class="row spread" style="margin-bottom:12px;gap:8px">
+      <div class="row" style="gap:8px"><button class="btn btn-ghost btn-sm" onclick="adminTab('test')">← Test stores</button><h3>${esc(b.name)}</h3><span class="badge b-pending">TEST</span></div>
+      <div class="tabs" style="margin:0">${[["orders","Orders"],["prods","Products"],["settings","Notice & settings"]].map(([k,l])=>`<button class="tab ${k===tab?"active":""}" onclick="demoManage(${ja(id)},${ja(k)})">${l}</button>`).join("")}</div>
+    </div><div id="bizBody"></div>`;
+  ({orders:bizOrders,prods:bizProds,settings:bizSettings})[tab]?.();
+};
 
 /* =========================================================
    ADMIN: CATALOG
